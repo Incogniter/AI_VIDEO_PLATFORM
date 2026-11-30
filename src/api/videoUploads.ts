@@ -75,6 +75,14 @@ function uploadWithTus(
     "/storage/v1/upload/resumable",
     SUPABASE_STORAGE_URL,
   ).toString();
+  console.log("[TUS] Upload configuration:", {
+    endpoint,
+    storageUrl: SUPABASE_STORAGE_URL,
+    hasPublishableKey: Boolean(SUPABASE_PUBLISHABLE_KEY),
+    bucket: session.bucket_name,
+    storagePath: session.storage_path,
+    chunkSize: session.chunk_size,
+  });
   return new Promise<void>((resolve, reject) => {
     const upload = new TusUpload(file, {
       endpoint,
@@ -98,18 +106,34 @@ function uploadWithTus(
           bytesTotal > 0 ? Math.round((bytesUploaded / bytesTotal) * 100) : 0,
         );
       },
-      onError: reject,
-      onSuccess: () => resolve(),
+
+      onError: (error) => {
+        console.error("[TUS] Upload failed:", error);
+        reject(error);
+      },
+
+      onSuccess: () => {
+        console.log("[TUS] Upload completed successfully");
+        resolve();
+      },
     });
 
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
-        if (previousUploads.length)
+        console.log("[TUS] Previous uploads:", previousUploads.length);
+
+        if (previousUploads.length) {
           upload.resumeFromPreviousUpload(previousUploads[0]);
+        }
+
+        console.log("[TUS] Starting upload...");
         upload.start();
       })
-      .catch(reject);
+      .catch((error) => {
+        console.error("[TUS] Failed to start upload:", error);
+        reject(error);
+      });
   });
 }
 
@@ -120,17 +144,21 @@ export async function uploadVideoDirectly({
   onProgress,
   onSession,
 }: UploadOptions) {
+  let session: VideoUploadSession;
+
   if (previousSession) {
+    console.log("[Upload] Previous session:", previousSession);
     try {
       return await completeVideoUpload(previousSession.video_id);
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      if (!(error instanceof ApiError) || error.status !== 409) {
+        throw error;
+      }
     }
+    session = await renewVideoUploadToken(previousSession.video_id);
+  } else {
+    session = await initiateVideoUpload(metadata);
   }
-
-  const session = previousSession
-    ? await renewVideoUploadToken(previousSession.video_id)
-    : await initiateVideoUpload(metadata);
 
   onSession(session);
   await uploadWithTus(file, session, onProgress);
