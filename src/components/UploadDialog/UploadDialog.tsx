@@ -2,29 +2,23 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material'
 import { FileVideo2, Upload, X } from 'lucide-react'
-import { apiClient } from '../../api/client'
-import { API_ROUTES, UPLOAD_LIMITS, USER_FACING_ERRORS } from '../../constants/app'
+import { uploadVideoDirectly, type VideoUploadSession, type VideoVisibility } from '../../api/videoUploads'
+import { UPLOAD_LIMITS, USER_FACING_ERRORS, VIDEO_UPLOAD_ACCEPT, VIDEO_UPLOAD_FORMATS_LABEL } from '../../constants/app'
 import './UploadDialog.css'
 
 type Props = { open: boolean; onClose: () => void }
-type UploadFields = { file: File; title: string; description: string }
-
-async function uploadVideo({ file, title, description }: UploadFields) {
-  const form = new FormData()
-  form.append('file', file)
-  form.append('title', title.trim())
-  form.append('description', description.trim())
-  const response = await apiClient.post(API_ROUTES.videos, form)
-  return response.data
-}
 
 export default function UploadDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
+  const [fileError, setFileError] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [visibility, setVisibility] = useState<VideoVisibility>('private')
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadSession, setUploadSession] = useState<VideoUploadSession | null>(null)
   const mutation = useMutation({
-    mutationFn: uploadVideo,
+    mutationFn: uploadVideoDirectly,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['videos'] })
       onClose()
@@ -34,15 +28,56 @@ export default function UploadDialog({ open, onClose }: Props) {
   useEffect(() => {
     if (!open) {
       setFile(null)
+      setFileError('')
       setTitle('')
       setDescription('')
+      setVisibility('private')
+      setUploadProgress(0)
+      setUploadSession(null)
       mutation.reset()
     }
   }, [open])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (file) mutation.mutate({ file, title, description })
+    if (!file) return
+    if (file.size > UPLOAD_LIMITS.videoFileBytes) {
+      setFileError(`Choose a video that is ${UPLOAD_LIMITS.videoFileMegabytes} MB or smaller.`)
+      setFile(null)
+      return
+    }
+    setFileError('')
+    mutation.mutate({
+      file,
+      metadata: {
+        title: title.trim(),
+        description: description.trim(),
+        filename: file.name,
+        mime_type: file.type,
+        size_bytes: file.size,
+        visibility,
+      },
+      previousSession: uploadSession,
+      onProgress: setUploadProgress,
+      onSession: setUploadSession,
+    })
+  }
+
+  function selectFile(selectedFile?: File) {
+    setFileError('')
+    if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) {
+      setFile(null)
+      setUploadSession(null)
+      setUploadProgress(0)
+      setFileError(`This video is larger than the ${UPLOAD_LIMITS.videoFileMegabytes} MB upload limit.`)
+      return
+    }
+    setFile(selectedFile ?? null)
+    if (!selectedFile || selectedFile.name !== file?.name || selectedFile.size !== file?.size || selectedFile.lastModified !== file?.lastModified) {
+      setUploadSession(null)
+      setUploadProgress(0)
+      mutation.reset()
+    }
   }
 
   return (
@@ -54,32 +89,51 @@ export default function UploadDialog({ open, onClose }: Props) {
         </DialogTitle>
         <DialogContent className="upload-dialog-content">
           <label className={`file-picker${file ? ' has-file' : ''}`} htmlFor="video-file">
-            <input id="video-file" type="file" accept="video/*" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <input id="video-file" type="file" accept={VIDEO_UPLOAD_ACCEPT} required disabled={mutation.isPending} onChange={(event) => {
+              const selectedFile = event.target.files?.[0]
+              selectFile(selectedFile)
+              if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) event.target.value = ''
+            }} />
             <span className="file-picker-icon"><FileVideo2 size={21} /></span>
             <strong>{file ? file.name : 'Choose a video to upload'}</strong>
-            <small>{file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : 'MP4, MOV, or WebM'}</small>
+            <small>{file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${VIDEO_UPLOAD_FORMATS_LABEL} · up to ${UPLOAD_LIMITS.videoFileMegabytes} MB`}</small>
             <span className="file-picker-button"><Upload size={15} /> Browse files</span>
           </label>
 
           <label className="form-field">
             <span>Video title <i>*</i></span>
-            <input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={UPLOAD_LIMITS.title} placeholder="Give your video a clear title" />
+            <input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={UPLOAD_LIMITS.title} disabled={Boolean(uploadSession)} placeholder="Give your video a clear title" />
             <small>{title.length}/{UPLOAD_LIMITS.title}</small>
           </label>
 
           <label className="form-field">
             <span>Description <i>*</i></span>
-            <textarea value={description} onChange={(event) => setDescription(event.target.value)} required maxLength={UPLOAD_LIMITS.description} rows={4} placeholder="What should viewers know about this video?" />
+            <textarea value={description} onChange={(event) => setDescription(event.target.value)} required maxLength={UPLOAD_LIMITS.description} disabled={Boolean(uploadSession)} rows={4} placeholder="What should viewers know about this video?" />
             <small>{description.length}/{UPLOAD_LIMITS.description}</small>
           </label>
 
-          <p className="upload-metadata-note">Upload date and video duration are recorded by the platform when the video is processed.</p>
+          <label className="form-field">
+            <span>Visibility</span>
+            <select value={visibility} onChange={(event) => setVisibility(event.target.value as VideoVisibility)} disabled={Boolean(uploadSession)}>
+              <option value="private">Private · not shared publicly</option>
+              <option value="public">Public · intended to be shared publicly</option>
+            </select>
+          </label>
+
+          {mutation.isPending && uploadSession && (
+            <div className="upload-progress" role="progressbar" aria-label="Video upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress}>
+              <span style={{ width: `${uploadProgress}%` }} />
+              <small>{uploadProgress >= 100 ? 'Verifying upload…' : `Uploading ${uploadProgress}%`}</small>
+            </div>
+          )}
+          {fileError && <p className="upload-error" role="alert">{fileError}</p>}
+          <p className="upload-metadata-note">Videos can be up to {UPLOAD_LIMITS.videoFileMegabytes} MB. Upload date and duration are recorded during processing.</p>
           {mutation.isError && <p className="upload-error" role="alert">{USER_FACING_ERRORS.upload}</p>}
         </DialogContent>
         <DialogActions className="upload-dialog-actions">
           <Button onClick={onClose} color="inherit">Cancel</Button>
-          <Button type="submit" variant="contained" startIcon={<Upload size={16} />} disabled={!file || !title.trim() || !description.trim() || mutation.isPending}>
-            {mutation.isPending ? 'Uploading…' : 'Upload video'}
+          <Button type="submit" variant="contained" startIcon={<Upload size={16} />} disabled={!file || Boolean(fileError) || !title.trim() || !description.trim() || mutation.isPending}>
+            {mutation.isPending ? 'Uploading…' : mutation.isError && uploadSession ? 'Retry upload' : 'Upload video'}
           </Button>
         </DialogActions>
       </form>
