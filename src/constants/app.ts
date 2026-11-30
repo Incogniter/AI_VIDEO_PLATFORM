@@ -14,8 +14,11 @@ export const API_RUNTIME_CONFIG_PATH = 'runtime-config.json'
 export const API_ROUTES = {
   health: '/health',
   videos: '/videos',
+  videoUploadInitiate: '/videos/upload/initiate',
   currentUser: '/auth/me',
   deviceLoginRequests: '/auth/device-login-requests',
+  videoUploadToken: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/upload-token`,
+  videoUploadComplete: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/complete`,
 } as const
 export const DEVICE_LOGIN = { channelPrefix: 'device-login:' } as const
 export const AUTH_CALLBACK_COPY = {
@@ -50,4 +53,8 @@ export const UPLOAD_LIMITS = {
   videoFileBytes: 50 * 1024 * 1024,
   videoFileMegabytes: 50,
 } as const
+export const VIDEO_UPLOAD_RETRY_DELAYS_MS = [0, 1000, 3000, 5000, 10000, 20000] as const
+export const VIDEO_UPLOAD_CHUNK_BYTES = 6 * 1024 * 1024
+export const VIDEO_UPLOAD_ACCEPT = '.mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm,video/x-m4v'
+export const VIDEO_UPLOAD_FORMATS_LABEL = 'MP4, M4V, MOV, or WebM'
 export const VIDEO_CATEGORIES = ['All', 'For you', 'Technology', 'Design', 'Science', 'Documentary', 'Gaming', 'Music'] as const
