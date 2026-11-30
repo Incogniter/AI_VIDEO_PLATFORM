@@ -21,6 +21,7 @@ async function uploadVideo({ file, title, description }: UploadFields) {
 export default function UploadDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
+  const [fileError, setFileError] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const mutation = useMutation({
@@ -34,6 +35,7 @@ export default function UploadDialog({ open, onClose }: Props) {
   useEffect(() => {
     if (!open) {
       setFile(null)
+      setFileError('')
       setTitle('')
       setDescription('')
       mutation.reset()
@@ -42,7 +44,24 @@ export default function UploadDialog({ open, onClose }: Props) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (file) mutation.mutate({ file, title, description })
+    if (!file) return
+    if (file.size > UPLOAD_LIMITS.videoFileBytes) {
+      setFileError(`Choose a video smaller than ${UPLOAD_LIMITS.videoFileMegabytes} MB.`)
+      setFile(null)
+      return
+    }
+    setFileError('')
+    mutation.mutate({ file, title, description })
+  }
+
+  function selectFile(selectedFile?: File) {
+    setFileError('')
+    if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) {
+      setFile(null)
+      setFileError(`This video is larger than the ${UPLOAD_LIMITS.videoFileMegabytes} MB upload limit.`)
+      return
+    }
+    setFile(selectedFile ?? null)
   }
 
   return (
@@ -54,10 +73,14 @@ export default function UploadDialog({ open, onClose }: Props) {
         </DialogTitle>
         <DialogContent className="upload-dialog-content">
           <label className={`file-picker${file ? ' has-file' : ''}`} htmlFor="video-file">
-            <input id="video-file" type="file" accept="video/*" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <input id="video-file" type="file" accept="video/*" required onChange={(event) => {
+              const selectedFile = event.target.files?.[0]
+              selectFile(selectedFile)
+              if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) event.target.value = ''
+            }} />
             <span className="file-picker-icon"><FileVideo2 size={21} /></span>
             <strong>{file ? file.name : 'Choose a video to upload'}</strong>
-            <small>{file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : 'MP4, MOV, or WebM'}</small>
+            <small>{file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `MP4, MOV, or WebM · up to ${UPLOAD_LIMITS.videoFileMegabytes} MB`}</small>
             <span className="file-picker-button"><Upload size={15} /> Browse files</span>
           </label>
 
@@ -73,12 +96,13 @@ export default function UploadDialog({ open, onClose }: Props) {
             <small>{description.length}/{UPLOAD_LIMITS.description}</small>
           </label>
 
-          <p className="upload-metadata-note">Upload date and video duration are recorded by the platform when the video is processed.</p>
+          {fileError && <p className="upload-error" role="alert">{fileError}</p>}
+          <p className="upload-metadata-note">Maximum video size: {UPLOAD_LIMITS.videoFileMegabytes} MB. Upload date and video duration are recorded by the platform when the video is processed.</p>
           {mutation.isError && <p className="upload-error" role="alert">{USER_FACING_ERRORS.upload}</p>}
         </DialogContent>
         <DialogActions className="upload-dialog-actions">
           <Button onClick={onClose} color="inherit">Cancel</Button>
-          <Button type="submit" variant="contained" startIcon={<Upload size={16} />} disabled={!file || !title.trim() || !description.trim() || mutation.isPending}>
+          <Button type="submit" variant="contained" startIcon={<Upload size={16} />} disabled={!file || Boolean(fileError) || !title.trim() || !description.trim() || mutation.isPending}>
             {mutation.isPending ? 'Uploading…' : 'Upload video'}
           </Button>
         </DialogActions>

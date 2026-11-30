@@ -44,5 +44,10 @@ export const USER_FACING_ERRORS = {
 } as const
 export const AUTH_PENDING_ROUTE_KEY = 'streamline.auth.pending-route'
 export const AUTH_DEVICE_LOGIN_REQUEST_KEY = 'streamline.auth.device-login-request'
-export const UPLOAD_LIMITS = { title: 120, description: 2000 } as const
+export const UPLOAD_LIMITS = {
+  title: 120,
+  description: 2000,
+  videoFileBytes: 50 * 1024 * 1024,
+  videoFileMegabytes: 50,
+} as const
 export const VIDEO_CATEGORIES = ['All', 'For you', 'Technology', 'Design', 'Science', 'Documentary', 'Gaming', 'Music'] as const
