@@ -1,7 +1,7 @@
 import { Upload as TusUpload } from 'tus-js-client'
 import { ApiError, apiClient } from './client'
 import { API_ROUTES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_RETRY_DELAYS_MS } from '../constants/app'
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../auth/supabase'
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_STORAGE_URL } from '../auth/supabase'
 
 export type VideoVisibility = 'public' | 'private'
 
@@ -50,11 +50,11 @@ async function completeVideoUpload(videoId: string) {
 }
 
 function uploadWithTus(file: File, session: VideoUploadSession, onProgress: (percentage: number) => void) {
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+  if (!SUPABASE_STORAGE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     return Promise.reject(new Error('Storage is not configured.'))
   }
 
-  const endpoint = new URL('/storage/v1/upload/resumable', SUPABASE_URL).toString()
+  const endpoint = new URL('/storage/v1/upload/resumable', SUPABASE_STORAGE_URL).toString()
   return new Promise<void>((resolve, reject) => {
     const upload = new TusUpload(file, {
       endpoint,
