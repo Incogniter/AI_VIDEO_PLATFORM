@@ -144,17 +144,21 @@ export async function uploadVideoDirectly({
   onProgress,
   onSession,
 }: UploadOptions) {
+  let session: VideoUploadSession;
+
   if (previousSession) {
+    console.log("[Upload] Previous session:", previousSession);
     try {
       return await completeVideoUpload(previousSession.video_id);
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      if (!(error instanceof ApiError) || error.status !== 409) {
+        throw error;
+      }
     }
+    session = await renewVideoUploadToken(previousSession.video_id);
+  } else {
+    session = await initiateVideoUpload(metadata);
   }
-
-  const session = previousSession
-    ? await renewVideoUploadToken(previousSession.video_id)
-    : await initiateVideoUpload(metadata);
 
   onSession(session);
   await uploadWithTus(file, session, onProgress);
