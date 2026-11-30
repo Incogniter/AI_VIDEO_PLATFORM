@@ -1,10 +1,12 @@
 import { Upload as TusUpload } from "tus-js-client";
 import { ApiError, apiClient } from "./client";
+
 import {
   API_ROUTES,
   VIDEO_UPLOAD_CHUNK_BYTES,
   VIDEO_UPLOAD_RETRY_DELAYS_MS,
 } from "../constants/app";
+
 import {
   SUPABASE_PUBLISHABLE_KEY,
   SUPABASE_STORAGE_URL,
@@ -39,7 +41,7 @@ type UploadOptions = {
   onSession: (session: VideoUploadSession) => void;
 };
 
-async function initiateVideoUpload(metadata: VideoUploadMetadata) {
+async function initiateVideoUpload(metadata: VideoUploadMetadata,): Promise<VideoUploadSession> {
   const response = await apiClient.post<VideoUploadSession>(
     API_ROUTES.videoUploadInitiate,
     metadata,
@@ -47,7 +49,7 @@ async function initiateVideoUpload(metadata: VideoUploadMetadata) {
   return response.data;
 }
 
-async function renewVideoUploadToken(videoId: string) {
+async function renewVideoUploadToken(videoId: string,): Promise<VideoUploadSession> {
   const response = await apiClient.post<VideoUploadSession>(
     API_ROUTES.videoUploadToken(videoId),
   );
@@ -66,45 +68,58 @@ function uploadWithTus(
   file: File,
   session: VideoUploadSession,
   onProgress: (percentage: number) => void,
-) {
+): Promise<void> {
   if (!SUPABASE_STORAGE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    return Promise.reject(new Error("Storage is not configured."));
+    return Promise.reject(
+      new Error("Supabase Storage is not configured."),
+    );
   }
 
   const endpoint = new URL(
     "/storage/v1/upload/resumable",
     SUPABASE_STORAGE_URL,
   ).toString();
-  console.log("[TUS] Upload configuration:", {
+  console.info("[TUS] Configuration:", {
     endpoint,
-    storageUrl: SUPABASE_STORAGE_URL,
-    hasPublishableKey: Boolean(SUPABASE_PUBLISHABLE_KEY),
     bucket: session.bucket_name,
     storagePath: session.storage_path,
     chunkSize: session.chunk_size,
+    fileSize: file.size,
   });
+
   return new Promise<void>((resolve, reject) => {
     const upload = new TusUpload(file, {
       endpoint,
+
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
         "x-signature": session.upload_token,
       },
+
       metadata: {
         bucketName: session.bucket_name,
         objectName: session.storage_path,
         contentType: session.mime_type,
         cacheControl: "3600",
       },
-      chunkSize: session.chunk_size || VIDEO_UPLOAD_CHUNK_BYTES,
+
+      chunkSize:
+        session.chunk_size || VIDEO_UPLOAD_CHUNK_BYTES,
+
       retryDelays: [...VIDEO_UPLOAD_RETRY_DELAYS_MS],
+
       removeFingerprintOnSuccess: true,
+
       fingerprint: async () =>
         `streamline:${session.video_id}:${file.name}:${file.size}:${file.lastModified}`,
+
       onProgress: (bytesUploaded, bytesTotal) => {
-        onProgress(
-          bytesTotal > 0 ? Math.round((bytesUploaded / bytesTotal) * 100) : 0,
-        );
+        const percentage =
+          bytesTotal > 0
+            ? Math.round((bytesUploaded / bytesTotal) * 100)
+            : 0;
+
+        onProgress(percentage);
       },
 
       onError: (error) => {
@@ -113,7 +128,7 @@ function uploadWithTus(
       },
 
       onSuccess: () => {
-        console.log("[TUS] Upload completed successfully");
+        console.info("[TUS] Upload completed successfully");
         resolve();
       },
     });
@@ -121,17 +136,27 @@ function uploadWithTus(
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
-        console.log("[TUS] Previous uploads:", previousUploads.length);
+        console.info(
+          "[TUS] Previous upload records:",
+          previousUploads.length,
+        );
 
-        if (previousUploads.length) {
-          upload.resumeFromPreviousUpload(previousUploads[0]);
+        if (previousUploads.length > 0) {
+          upload.resumeFromPreviousUpload(
+            previousUploads[0],
+          );
         }
 
-        console.log("[TUS] Starting upload...");
+        console.info("[TUS] Starting upload");
+
         upload.start();
       })
       .catch((error) => {
-        console.error("[TUS] Failed to start upload:", error);
+        console.error(
+          "[TUS] Could not initialize upload:",
+          error,
+        );
+
         reject(error);
       });
   });
@@ -147,20 +172,36 @@ export async function uploadVideoDirectly({
   let session: VideoUploadSession;
 
   if (previousSession) {
-    console.log("[Upload] Previous session:", previousSession);
+    console.info(
+      "[Upload] Resuming existing session:",
+      previousSession.video_id,
+    );
     try {
-      return await completeVideoUpload(previousSession.video_id);
+      return await completeVideoUpload(
+        previousSession.video_id,
+      );
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409) {
+      if (
+        !(error instanceof ApiError) ||
+        error.status !== 409
+      ) {
         throw error;
       }
     }
-    session = await renewVideoUploadToken(previousSession.video_id);
+    session = await renewVideoUploadToken(
+      previousSession.video_id,
+    );
   } else {
+    console.info("[Upload] Creating a new upload session");
     session = await initiateVideoUpload(metadata);
   }
 
   onSession(session);
-  await uploadWithTus(file, session, onProgress);
+  await uploadWithTus(
+    file,
+    session,
+    onProgress,
+  );
+  console.info("[Upload] Verifying uploaded object");
   return completeVideoUpload(session.video_id);
 }
