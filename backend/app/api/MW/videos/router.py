@@ -26,6 +26,7 @@ from app.api.MW.videos.service import (
     initiate_video_upload,
     retry_failed_video,
     update_video_visibility,
+    get_my_videos,
 )
 
 from app.db.session import get_db
@@ -228,3 +229,20 @@ def retry_video_processing_endpoint(
     )
 
     return result
+
+@router.get(
+    "/mine",
+    response_model=VideoListResponse,
+)
+def list_my_video_library(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, object]:
+    return get_my_videos(
+        db=db,
+        user=user,
+        limit=limit,
+        offset=offset,
+    )

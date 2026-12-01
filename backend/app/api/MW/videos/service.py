@@ -563,21 +563,24 @@ def get_user_videos(
     user: dict,
     limit: int = 20,
     offset: int = 0,
+    owner_only: bool = False
 ) -> dict[str, object]:
 
     user_id = _get_user_id(user)
 
     try:
-        # Own videos (all statuses) + public videos (ready only).
-        visibility_filter = """
-            (
-                user_id = :user_id
-                OR (
-                    visibility = 'public'
-                    AND status = 'ready'
+        if owner_only:
+            visibility_filter = "user_id = :user_id"
+        else:
+            visibility_filter = """
+                (
+                    user_id = :user_id
+                    OR (
+                        visibility = 'public'
+                        AND status = 'ready'
+                    )
                 )
-            )
-        """
+            """
 
         total = db.execute(
             text(f"""
@@ -684,7 +687,21 @@ def get_user_videos(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve your videos.",
         ) from exc
-        
+
+def get_my_videos(
+    db: Session,
+    user: dict,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, object]:
+    return get_user_videos(
+        db=db,
+        user=user,
+        limit=limit,
+        offset=offset,
+        owner_only=True,
+    )
+
 def update_video_visibility(
     db: Session,
     user: dict,
