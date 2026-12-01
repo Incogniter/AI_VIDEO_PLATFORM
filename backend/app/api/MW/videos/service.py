@@ -573,11 +573,12 @@ def get_user_videos(
             visibility_filter = "user_id = :user_id"
         else:
             visibility_filter = """
-                (
-                    user_id = :user_id
+                status = 'ready'
+                AND (
+                    visibility = 'public'
                     OR (
-                        visibility = 'public'
-                        AND status = 'ready'
+                        user_id = :user_id
+                        AND visibility = 'private'
                     )
                 )
             """
