@@ -138,9 +138,17 @@ export default function DiscoverPage() {
         ) : featuredVideo ? (
           <article className="hero-card">
             <div className="hero-art">
-              <div className="hero-art-glow" />
+              {featuredVideo.thumbnail_url ? (
+                <img
+                  src={featuredVideo.thumbnail_url}
+                  alt={featuredVideo.title}
+                  className="video-thumbnail"
+                />
+              ) : (
+                <FileVideo size={64} />
+              )}
 
-              <FileVideo size={64} />
+              <div className="hero-art-glow" />
 
               <span className="duration">
                 {formatDuration(featuredVideo.duration_seconds)}
@@ -232,7 +240,16 @@ export default function DiscoverPage() {
             {filteredVideos.map((video) => (
               <article className="video-card" key={video.video_id}>
                 <div className="video-cover">
-                  <FileVideo size={42} />
+                  {video.thumbnail_url ? (
+                    <img
+                      src={video.thumbnail_url}
+                      alt={video.title}
+                      className="video-thumbnail"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <FileVideo size={42} />
+                  )}
 
                   <span className="cover-label">
                     {video.visibility.toUpperCase()}

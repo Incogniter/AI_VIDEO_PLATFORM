@@ -109,7 +109,16 @@ export default function ExplorePage() {
           {filteredVideos.map((video) => (
             <article className="video-card" key={video.video_id}>
               <div className="video-cover">
-                <FileVideo size={42} />
+                {video.thumbnail_url ? (
+                  <img
+                    src={video.thumbnail_url}
+                    alt={video.title}
+                    className="video-thumbnail"
+                    loading="lazy"
+                  />
+                ) : (
+                  <FileVideo size={42} />
+                )}
 
                 <span className="cover-label">
                   {video.visibility.toUpperCase()}
