@@ -94,6 +94,7 @@ function uploadWithTus(
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
         "x-signature": session.upload_token,
+        "x-upsert": "false",
       },
 
       metadata: {
@@ -103,8 +104,7 @@ function uploadWithTus(
         cacheControl: "3600",
       },
 
-      chunkSize:
-        session.chunk_size || VIDEO_UPLOAD_CHUNK_BYTES,
+      chunkSize: session.chunk_size || VIDEO_UPLOAD_CHUNK_BYTES,
 
       retryDelays: [...VIDEO_UPLOAD_RETRY_DELAYS_MS],
 
@@ -115,9 +115,7 @@ function uploadWithTus(
 
       onProgress: (bytesUploaded, bytesTotal) => {
         const percentage =
-          bytesTotal > 0
-            ? Math.round((bytesUploaded / bytesTotal) * 100)
-            : 0;
+          bytesTotal > 0 ? Math.round((bytesUploaded / bytesTotal) * 100) : 0;
 
         onProgress(percentage);
       },
