@@ -684,3 +684,66 @@ def get_user_videos(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve your videos.",
         ) from exc
+        
+def update_video_visibility(
+    db: Session,
+    user: dict,
+    video_id: UUID,
+    visibility: str,
+) -> dict[str, str]:
+
+    user_id = _get_user_id(user)
+
+    if visibility not in ("public", "private"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Visibility must be public or private.",
+        )
+
+    try:
+        result = db.execute(
+            text("""
+                UPDATE public.videos
+                SET
+                    visibility = :visibility,
+                    updated_at = NOW()
+                WHERE id = :video_id
+                  AND user_id = :user_id
+                RETURNING id, visibility
+            """),
+            {
+                "video_id": str(video_id),
+                "user_id": str(user_id),
+                "visibility": visibility,
+            },
+        ).mappings().first()
+
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Video not found.",
+            )
+
+        db.commit()
+
+        return {
+            "video_id": str(result["id"]),
+            "visibility": result["visibility"],
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not update video visibility: video_id=%s",
+            video_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not update video visibility.",
+        ) from exc

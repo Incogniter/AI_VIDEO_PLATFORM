@@ -8,7 +8,7 @@ from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
     get_user_videos,
-    cancel_video_upload
+    cancel_video_upload,update_video_visibility
 )
 from fastapi import BackgroundTasks
 from app.api.MW.videos.processing import process_video
@@ -73,6 +73,14 @@ class VideoUploadCancelResponse(BaseModel):
 class VideoDeleteResponse(BaseModel):
     video_id: UUID
     status: Literal["deleted"]
+    
+class VideoVisibilityUpdateBody(BaseModel):
+    visibility: Literal["public", "private"]
+
+class VideoVisibilityUpdateResponse(BaseModel):
+    video_id: UUID
+    visibility: Literal["public", "private"]    
+
 @router.post(
     "/upload/initiate",
     response_model=VideoUploadInitiateResponse,
@@ -159,4 +167,22 @@ def delete_video_endpoint(
         db=db,
         user=user,
         video_id=video_id,
+    )
+
+@router.patch(
+    "/{video_id}/visibility",
+    response_model=VideoVisibilityUpdateResponse,
+)
+def update_video_visibility_endpoint(
+    video_id: UUID,
+    body: VideoVisibilityUpdateBody,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+
+    return update_video_visibility(
+        db=db,
+        user=user,
+        video_id=video_id,
+        visibility=body.visibility,
     )
