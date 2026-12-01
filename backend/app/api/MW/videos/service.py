@@ -747,7 +747,6 @@ def update_video_visibility(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not update video visibility.",
         ) from exc
-        
 def retry_failed_video(
     db: Session,
     user: dict,
@@ -783,12 +782,17 @@ def retry_failed_video(
                 detail="Only failed videos can be retried.",
             )
 
+        # Reset the existing outbox event.
         outbox = db.execute(
             text("""
                 UPDATE private.video_processing_outbox
                 SET
                     attempts = 0,
                     processed_at = NULL,
+                    available_at = NOW(),
+                    locked_at = NULL,
+                    locked_by = NULL,
+                    last_error = NULL,
                     payload =
                         COALESCE(payload, '{}'::jsonb)
                         - 'last_error'
@@ -806,10 +810,14 @@ def retry_failed_video(
         if not outbox:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Processing event not found. Cannot retry this video.",
+                detail=(
+                    "Processing event not found. "
+                    "Cannot retry this video."
+                ),
             )
 
-        db.execute(
+        # Make the video eligible for worker processing.
+        result = db.execute(
             text("""
                 UPDATE public.videos
                 SET
@@ -824,6 +832,12 @@ def retry_failed_video(
                 "user_id": str(user_id),
             },
         )
+
+        if result.rowcount != 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Video state changed. Please retry again.",
+            )
 
         db.commit()
 

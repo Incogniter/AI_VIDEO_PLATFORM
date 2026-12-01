@@ -1,26 +1,16 @@
 import logging
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 from urllib.parse import quote
-from uuid import UUID
+
 import httpx
-from sqlalchemy import text
-from app.api.MW.videos.cleanup import (
-    cleanup_processing_artifacts,
-)
+
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 from app.core.config import get_settings
-from app.db.session import SessionLocal
 
 
 logger = logging.getLogger(__name__)
-
-
-MAX_PROCESSING_ATTEMPTS = 3
-
-RETRY_DELAYS_SECONDS = [5, 15]
 
 PROCESSING_TIMEOUT_SECONDS = 180
 
@@ -29,12 +19,8 @@ def get_storage_headers() -> dict[str, str]:
     settings = get_settings()
     key = settings.SUPABASE_SERVICE_ROLE_KEY
 
-    headers = {
-        "apikey": key,
-    }
+    headers = {"apikey": key}
 
-    # Legacy service_role keys are JWTs.
-    # New sb_secret_ keys are not JWTs.
     if not key.startswith("sb_secret_"):
         headers["Authorization"] = f"Bearer {key}"
 
@@ -57,17 +43,14 @@ def download_video(
     storage_path: str,
     destination: Path,
 ) -> None:
-
     url = get_storage_object_url(storage_path)
 
     with httpx.Client(timeout=60.0) as client:
-
         with client.stream(
             "GET",
             url,
             headers=get_storage_headers(),
         ) as response:
-
             response.raise_for_status()
 
             with destination.open("wb") as file:
@@ -79,7 +62,6 @@ def upload_thumbnail(
     thumbnail_path: str,
     thumbnail_file: Path,
 ) -> None:
-
     url = get_storage_object_url(thumbnail_path)
 
     response = httpx.post(
@@ -97,7 +79,6 @@ def upload_thumbnail(
 
 
 def extract_video_duration(input_path: Path) -> float:
-
     result = subprocess.run(
         [
             "ffprobe",
@@ -128,7 +109,6 @@ def extract_thumbnail(
     thumbnail_file: Path,
     duration: float,
 ) -> None:
-
     seek_seconds = min(2.0, duration * 0.1)
 
     result = subprocess.run(
@@ -162,7 +142,6 @@ def extract_thumbnail(
     ):
         return
 
-    # Fallback: extract the first frame.
     subprocess.run(
         [
             "ffmpeg",
@@ -193,27 +172,18 @@ def extract_thumbnail(
         raise RuntimeError("Thumbnail extraction failed.")
 
 
-def process_video(video_id: str) -> None:
+def process_video(video: dict) -> tuple[str, float]:
     """
-    Process a completed video upload.
+    Process exactly one claimed video attempt.
 
-    Processing steps:
-        1. Claim the uploaded video.
-        2. Increment the outbox attempt counter.
-        3. Download the original video.
-        4. Extract video duration.
-        5. Generate a thumbnail.
-        6. Upload the thumbnail.
-        7. Update video metadata.
-        8. Mark the outbox event as processed.
+    This function does not:
+    - Claim jobs.
+    - Increment attempts.
+    - Schedule retries.
+    - Change database statuses.
 
-    Retry policy:
-        Attempt 1 -> Retry after 5 seconds.
-        Attempt 2 -> Retry after 15 seconds.
-        Attempt 3 -> Mark as failed.
+    Those responsibilities belong to video_worker.py.
     """
-
-    parsed_video_id = UUID(video_id)
 
     settings = get_settings()
 
@@ -221,331 +191,60 @@ def process_video(video_id: str) -> None:
         not settings.SUPABASE_URL
         or not settings.SUPABASE_SERVICE_ROLE_KEY
     ):
-        logger.error(
-            "Video processing is not configured: %s",
-            video_id,
+        raise RuntimeError(
+            "Video processing is not configured."
         )
-        return
 
-    with SessionLocal() as db:
+    video_id = str(video["video_id"])
+    user_id = str(video["user_id"])
+    storage_path = video["storage_path"]
 
-        for attempt_number in range(
-            1,
-            MAX_PROCESSING_ATTEMPTS + 1,
+    expected_prefix = f"videos/{user_id}/{video_id}/"
+
+    if not storage_path.startswith(expected_prefix):
+        raise ValueError("Invalid video storage path.")
+
+    thumbnail_path = (
+        f"videos/{user_id}/{video_id}/thumbnail.jpg"
+    )
+
+    with tempfile.TemporaryDirectory(
+        prefix="synapse-video-"
+    ) as temp_dir:
+
+        temp_root = Path(temp_dir)
+
+        extension = Path(storage_path).suffix or ".mp4"
+
+        input_path = temp_root / f"original{extension}"
+        thumbnail_file = temp_root / "thumbnail.jpg"
+
+        download_video(storage_path, input_path)
+
+        duration = extract_video_duration(input_path)
+
+        extract_thumbnail(
+            input_path,
+            thumbnail_file,
+            duration,
+        )
+
+        if (
+            not thumbnail_file.exists()
+            or thumbnail_file.stat().st_size == 0
         ):
-
-            # -------------------------------------------------
-            # 1. Claim the video.
-            # -------------------------------------------------
-
-            video = db.execute(
-                text("""
-                    UPDATE public.videos
-                    SET
-                        status = 'processing',
-                        updated_at = NOW()
-                    WHERE id = :video_id
-                      AND status = 'uploaded'
-                    RETURNING
-                        id,
-                        user_id,
-                        storage_path
-                """),
-                {
-                    "video_id": str(parsed_video_id),
-                },
-            ).mappings().first()
-
-            if not video:
-                db.rollback()
-
-                logger.info(
-                    "Video is not eligible for processing: %s",
-                    video_id,
-                )
-                return
-
-            # -------------------------------------------------
-            # 2. Increment the outbox attempt counter.
-            # -------------------------------------------------
-
-            attempts = db.execute(
-                text("""
-                    UPDATE private.video_processing_outbox
-                    SET attempts = attempts + 1
-                    WHERE video_id = :video_id
-                      AND event_type = 'video.uploaded'
-                      AND processed_at IS NULL
-                    RETURNING attempts
-                """),
-                {
-                    "video_id": str(parsed_video_id),
-                },
-            ).scalar_one_or_none()
-
-            if attempts is None:
-                db.rollback()
-
-                logger.warning(
-                    "No pending processing event found: %s",
-                    video_id,
-                )
-                return
-
-            db.commit()
-
-            thumbnail_path = (
-                f"videos/{video['user_id']}/"
-                f"{parsed_video_id}/thumbnail.jpg"
+            raise RuntimeError(
+                "Thumbnail extraction failed."
             )
 
-            try:
+        upload_thumbnail(
+            thumbnail_path,
+            thumbnail_file,
+        )
 
-                # -------------------------------------------------
-                # 3. Download and process the original video.
-                # -------------------------------------------------
+    logger.info(
+        "Video processing operations completed: %s",
+        video_id,
+    )
 
-                with tempfile.TemporaryDirectory(
-                    prefix="synapse-video-"
-                ) as temp_dir:
-
-                    temp_root = Path(temp_dir)
-
-                    extension = (
-                        Path(video["storage_path"]).suffix or ".mp4"
-                    )
-
-                    input_path = (
-                        temp_root / f"original{extension}"
-                    )
-
-                    thumbnail_file = (
-                        temp_root / "thumbnail.jpg"
-                    )
-
-                    # Download original video.
-                    download_video(
-                        video["storage_path"],
-                        input_path,
-                    )
-
-                    # Extract actual duration.
-                    duration = extract_video_duration(
-                        input_path,
-                    )
-
-                    # Generate thumbnail.
-                    extract_thumbnail(
-                        input_path,
-                        thumbnail_file,
-                        duration,
-                    )
-
-                    if (
-                        not thumbnail_file.exists()
-                        or thumbnail_file.stat().st_size == 0
-                    ):
-                        raise RuntimeError(
-                            "Thumbnail extraction failed."
-                        )
-
-                    # Upload thumbnail to Supabase Storage.
-                    upload_thumbnail(
-                        thumbnail_path,
-                        thumbnail_file,
-                    )
-
-                # -------------------------------------------------
-                # 4. Update video metadata.
-                # -------------------------------------------------
-
-                result = db.execute(
-                    text("""
-                        UPDATE public.videos
-                        SET
-                            thumbnail_path = :thumbnail_path,
-                            duration_seconds = :duration,
-                            status = 'ready',
-                            updated_at = NOW()
-                        WHERE id = :video_id
-                          AND status = 'processing'
-                    """),
-                    {
-                        "thumbnail_path": thumbnail_path,
-                        "duration": duration,
-                        "video_id": str(parsed_video_id),
-                    },
-                )
-
-                if result.rowcount != 1:
-                    raise RuntimeError(
-                        "Video status changed before processing completed."
-                    )
-
-                # -------------------------------------------------
-                # 5. Mark outbox event as processed.
-                # -------------------------------------------------
-
-                outbox_result = db.execute(
-                    text("""
-                        UPDATE private.video_processing_outbox
-                        SET processed_at = NOW()
-                        WHERE video_id = :video_id
-                          AND event_type = 'video.uploaded'
-                          AND processed_at IS NULL
-                    """),
-                    {
-                        "video_id": str(parsed_video_id),
-                    },
-                )
-
-                if outbox_result.rowcount != 1:
-                    raise RuntimeError(
-                        "Could not mark the processing event as completed."
-                    )
-
-                db.commit()
-
-                logger.info(
-                    "Video processing completed successfully: %s",
-                    video_id,
-                )
-
-                return
-
-            except Exception as exc:
-
-                db.rollback()
-
-                logger.exception(
-                    "Video processing failed: %s (attempt %s/%s)",
-                    video_id,
-                    attempts,
-                    MAX_PROCESSING_ATTEMPTS,
-                )
-
-                # -------------------------------------------------
-                # 6. Clean up partial thumbnail artifacts.
-                # -------------------------------------------------
-
-                try:
-                    cleanup_processing_artifacts(
-                        thumbnail_path,
-                    )
-
-                except Exception:
-                    logger.exception(
-                        "Could not clean processing artifacts: %s",
-                        video_id,
-                    )
-
-                # -------------------------------------------------
-                # 7. Retry if attempts remain.
-                # -------------------------------------------------
-
-                if attempts < MAX_PROCESSING_ATTEMPTS:
-
-                    retry_result = db.execute(
-                        text("""
-                            UPDATE public.videos
-                            SET
-                                status = 'uploaded',
-                                updated_at = NOW()
-                            WHERE id = :video_id
-                              AND status = 'processing'
-                        """),
-                        {
-                            "video_id": str(parsed_video_id),
-                        },
-                    )
-
-                    if retry_result.rowcount != 1:
-                        db.rollback()
-
-                        logger.warning(
-                            "Video state changed; retry cancelled: %s",
-                            video_id,
-                        )
-                        return
-
-                    db.execute(
-                        text("""
-                            UPDATE private.video_processing_outbox
-                            SET payload =
-                                COALESCE(payload, '{}'::jsonb)
-                                || jsonb_build_object(
-                                    'last_error', :error,
-                                    'last_attempt_at', NOW()
-                                )
-                            WHERE video_id = :video_id
-                              AND event_type = 'video.uploaded'
-                              AND processed_at IS NULL
-                        """),
-                        {
-                            "video_id": str(parsed_video_id),
-                            "error": str(exc)[:2000],
-                        },
-                    )
-
-                    db.commit()
-
-                    delay = RETRY_DELAYS_SECONDS[attempts - 1]
-
-                    logger.warning(
-                        "Retrying video processing in %s seconds: %s",
-                        delay,
-                        video_id,
-                    )
-
-                    time.sleep(delay)
-
-                    continue
-
-                # -------------------------------------------------
-                # 8. Maximum attempts exhausted.
-                # -------------------------------------------------
-
-                db.execute(
-                    text("""
-                        UPDATE public.videos
-                        SET
-                            status = 'failed',
-                            updated_at = NOW()
-                        WHERE id = :video_id
-                          AND status = 'processing'
-                    """),
-                    {
-                        "video_id": str(parsed_video_id),
-                    },
-                )
-
-                db.execute(
-                    text("""
-                        UPDATE private.video_processing_outbox
-                        SET
-                            processed_at = NOW(),
-                            payload =
-                                COALESCE(payload, '{}'::jsonb)
-                                || jsonb_build_object(
-                                    'last_error', :error,
-                                    'failed_at', NOW()
-                                )
-                        WHERE video_id = :video_id
-                          AND event_type = 'video.uploaded'
-                          AND processed_at IS NULL
-                    """),
-                    {
-                        "video_id": str(parsed_video_id),
-                        "error": str(exc)[:2000],
-                    },
-                )
-
-                db.commit()
-
-                logger.error(
-                    "Video permanently failed after %s attempts: %s",
-                    MAX_PROCESSING_ATTEMPTS,
-                    video_id,
-                )
-
-                return
+    return thumbnail_path, duration
