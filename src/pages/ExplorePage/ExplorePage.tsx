@@ -33,17 +33,17 @@ function formatDuration(seconds: number | null): string {
   return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
-function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    uploading: "Uploading",
-    uploaded: "Uploaded",
-    processing: "Processing",
-    ready: "Ready",
-    failed: "Failed",
-  };
+// function getStatusLabel(status: string): string {
+//   const labels: Record<string, string> = {
+//     uploading: "Uploading",
+//     uploaded: "Uploaded",
+//     processing: "Processing",
+//     ready: "Ready",
+//     failed: "Failed",
+//   };
 
-  return labels[status] ?? status;
-}
+//   return labels[status] ?? status;
+// }
 
 export default function ExplorePage() {
   const [saved, setSaved] = useState<string[]>([]);
@@ -53,8 +53,7 @@ export default function ExplorePage() {
   const normalizedQuery = query.toLowerCase();
 
   const videosQuery = useVideos();
-  const videos = videosQuery.data?.items ?? [];
-
+const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const filteredVideos = useMemo(() => {
     if (!normalizedQuery) return videos;
 
@@ -120,9 +119,9 @@ export default function ExplorePage() {
                   <FileVideo size={42} />
                 )}
 
-                <span className="cover-label">
+                {/* <span className="cover-label">
                   {video.visibility.toUpperCase()}
-                </span>
+                </span> */}
 
                 <span className="duration">
                   {formatDuration(video.duration_seconds)}
@@ -145,7 +144,7 @@ export default function ExplorePage() {
                     {formatRelativeAge(video.created_at)}
                   </small>
 
-                  <div className="video-card-status">
+                  {/* <div className="video-card-status">
                     <Chip size="small" label={getStatusLabel(video.status)} />
 
                     <Chip
@@ -159,7 +158,7 @@ export default function ExplorePage() {
                       }
                       label={video.visibility}
                     />
-                  </div>
+                  </div> */}
                 </div>
 
                 <button
