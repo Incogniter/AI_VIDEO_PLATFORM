@@ -44,17 +44,17 @@ function formatDuration(seconds: number | null): string {
   return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
-function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    uploading: "Uploading",
-    uploaded: "Uploaded",
-    processing: "Processing",
-    ready: "Ready",
-    failed: "Failed",
-  };
+// function getStatusLabel(status: string): string {
+//   const labels: Record<string, string> = {
+//     uploading: "Uploading",
+//     uploaded: "Uploaded",
+//     processing: "Processing",
+//     ready: "Ready",
+//     failed: "Failed",
+//   };
 
-  return labels[status] ?? status;
-}
+//   return labels[status] ?? status;
+// }
 
 export default function DiscoverPage() {
   const [searchParams] = useSearchParams();
@@ -64,9 +64,7 @@ export default function DiscoverPage() {
   const displayName = getDisplayName(user);
   const search = (searchParams.get("q") || "").toLowerCase().trim();
 
-  const videos = videosQuery.data?.items ?? [];
-
-  const filteredVideos = useMemo(() => {
+    const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];  const filteredVideos = useMemo(() => {
     if (!search) return videos;
 
     return videos.filter((video) =>
@@ -113,7 +111,7 @@ export default function DiscoverPage() {
           </div>
 
           <span className="quality-pill">
-            {videosQuery.data?.total ?? 0} videos
+            {videosQuery.data?.pages.reduce((acc, page) => acc + page.items.length, 0) ?? 0} videos
           </span>
         </div>
 
@@ -179,7 +177,7 @@ export default function DiscoverPage() {
                   </small>
                 </span>
               </div>
-
+{/* 
               <div className="hero-actions">
                 <Chip
                   size="small"
@@ -197,7 +195,7 @@ export default function DiscoverPage() {
                   }
                   label={featuredVideo.visibility}
                 />
-              </div>
+              </div> */}
             </div>
           </article>
         ) : null}
@@ -251,9 +249,9 @@ export default function DiscoverPage() {
                     <FileVideo size={42} />
                   )}
 
-                  <span className="cover-label">
+                  {/* <span className="cover-label">
                     {video.visibility.toUpperCase()}
-                  </span>
+                  </span> */}
 
                   <span className="duration">
                     {formatDuration(video.duration_seconds)}
@@ -272,9 +270,9 @@ export default function DiscoverPage() {
                       {formatRelativeAge(video.created_at)}
                     </small>
 
-                    <div className="video-card-status">
+                    {/* <div className="video-card-status">
                       <Chip size="small" label={getStatusLabel(video.status)} />
-                    </div>
+                    </div> */}
                   </div>
 
                   <button

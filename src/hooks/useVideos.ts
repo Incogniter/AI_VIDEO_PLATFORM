@@ -1,20 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
-import { getMyVideos } from "../api/videos";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { getVideos } from "../api/videos";
 
-export function useVideos(limit = 20, offset = 0) {
-  return useQuery({
-    queryKey: ["videos", { limit, offset }],
-    queryFn: () => getMyVideos(limit, offset),
-    staleTime: 10_000,
-    refetchInterval: (query) => {
-      const videos = query.state.data?.items ?? [];
+const PAGE_SIZE = 20;
 
-      const hasActiveProcessing = videos.some(
-        (video) => video.status === "uploaded" || video.status === "processing",
-      );
+export function useVideos() {
+  return useInfiniteQuery({
+    queryKey: ["videos"],
 
-      return hasActiveProcessing ? 5000 : false;
+    queryFn: ({ pageParam }) => getVideos(PAGE_SIZE, pageParam),
+
+    initialPageParam: 0,
+
+    getNextPageParam: (lastPage) => {
+      const nextOffset = lastPage.offset + lastPage.items.length;
+
+      return nextOffset < lastPage.total ? nextOffset : undefined;
     },
+
+    staleTime: 10_000,
     retry: false,
   });
 }
