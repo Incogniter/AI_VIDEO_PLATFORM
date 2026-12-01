@@ -120,6 +120,9 @@ export default function ProfilePage() {
         queryClient.invalidateQueries({
           queryKey: ["videos"],
         }),
+        queryClient.invalidateQueries({
+          queryKey: ["my-recently-published-video"],
+        }),
       ]);
     },
 
