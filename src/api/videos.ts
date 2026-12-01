@@ -32,6 +32,7 @@ export type VideoListResponse = {
   limit: number;
   offset: number;
 };
+
 export async function getMyVideos(
   limit = 20,
   offset = 0,
@@ -42,6 +43,7 @@ export async function getMyVideos(
 
   return response.data;
 }
+
 export async function getVideos(
   limit = 20,
   offset = 0,
@@ -52,6 +54,21 @@ export async function getVideos(
 
   return response.data;
 }
+
+export async function getMyRecentlyPublishedVideo(): Promise<VideoListResponse> {
+  const response = await apiClient.get<VideoListResponse>(
+    API_ROUTES.myRecentlyPublishedVideo,
+    {
+      params: {
+        limit: 1,
+        offset: 0,
+      },
+    },
+  );
+
+  return response.data;
+}
+
 export async function deleteVideo(videoId: string) {
   const response = await apiClient.delete(API_ROUTES.videoDelete(videoId));
 

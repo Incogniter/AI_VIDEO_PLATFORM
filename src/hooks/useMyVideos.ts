@@ -1,5 +1,5 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { getMyVideos } from "../api/videos";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getMyRecentlyPublishedVideo, getMyVideos } from "../api/videos";
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +18,15 @@ export function useMyVideos() {
     },
 
     staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useMyRecentlyPublishedVideo() {
+  return useQuery({
+    queryKey: ["my-recently-published-video"],
+    queryFn: getMyRecentlyPublishedVideo,
+    staleTime: 10_000,
     retry: false,
   });
 }

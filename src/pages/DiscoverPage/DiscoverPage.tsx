@@ -1,15 +1,13 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Skeleton } from "@mui/material";
-import {
-  ArrowRight,
-  Bookmark,
-  Clock3,
-  FileVideo,
-} from "lucide-react";
+import { ArrowRight, Bookmark, Clock3, FileVideo } from "lucide-react";
 
 import { ApiError } from "../../api/client";
-import { useVideos } from "../../hooks/useVideos";
+import {
+  useMyVideos,
+  useMyRecentlyPublishedVideo,
+} from "../../hooks/useMyVideos";
 import { formatRelativeAge } from "../../utils/formatRelativeAge";
 import VideoGridSkeleton from "../../components/VideoGridSkeleton/VideoGridSkeleton";
 import { useAuth } from "../../auth/AuthProvider";
@@ -46,13 +44,19 @@ export function formatDuration(seconds?: number | null): string {
 
 export default function DiscoverPage() {
   const [searchParams] = useSearchParams();
-  const videosQuery = useVideos();
+
+  const videosQuery = useMyVideos();
+
+  const featuredQuery = useMyRecentlyPublishedVideo();
+
   const { user } = useAuth();
 
   const displayName = getDisplayName(user);
   const search = (searchParams.get("q") || "").toLowerCase().trim();
 
-    const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];  const filteredVideos = useMemo(() => {
+  const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
+  const filteredVideos = useMemo(() => {
     if (!search) return videos;
 
     return videos.filter((video) =>
@@ -70,27 +74,33 @@ export default function DiscoverPage() {
     );
   }, [videos, search]);
 
-  const featuredVideo = filteredVideos[0];
+  const featuredVideo = featuredQuery.data?.items[0];
+
+  const totalVideos = videosQuery.data?.pages[0]?.total ?? 0;
+
+  const loadingError = featuredQuery.error || videosQuery.error;
 
   return (
     <div className="discover-page">
       <div className="welcome-row">
         <div>
           <p className="eyebrow">{formatToday()}</p>
+
           <h1>
             {getGreeting()}, {displayName}
           </h1>
         </div>
       </div>
 
-      {videosQuery.isError && (
+      {(videosQuery.isError || featuredQuery.isError) && (
         <div className="api-notice" role="alert">
-          {videosQuery.error instanceof ApiError
-            ? videosQuery.error.message
+          {loadingError instanceof ApiError
+            ? loadingError.message
             : "Your videos could not be loaded. Please try again."}
         </div>
       )}
 
+      {/* Latest published video */}
       <section className="featured-section">
         <div className="section-heading">
           <div>
@@ -98,15 +108,13 @@ export default function DiscoverPage() {
             <h2>Your videos</h2>
           </div>
 
-          <span className="quality-pill">
-            {videosQuery.data?.pages.reduce((acc, page) => acc + page.items.length, 0) ?? 0} videos
-          </span>
+          <span className="quality-pill">{totalVideos} videos</span>
         </div>
 
-        {videosQuery.isLoading ? (
+        {featuredQuery.isLoading ? (
           <div
             className="hero-card hero-loading"
-            aria-label="Loading videos"
+            aria-label="Loading your latest published video"
             aria-busy="true"
           >
             <Skeleton
@@ -144,7 +152,6 @@ export default function DiscoverPage() {
             <div className="hero-copy">
               <div className="content-tags">
                 <span>YOUR VIDEO</span>
-                <span>{featuredVideo.visibility.toUpperCase()}</span>
               </div>
 
               <h3>{featuredVideo.title}</h3>
@@ -158,18 +165,27 @@ export default function DiscoverPage() {
 
                 <span>
                   <strong>{displayName}</strong>
+
                   <small>
                     {formatFileSize(featuredVideo.size_bytes)}
                     {" · "}
-                    {formatRelativeAge(featuredVideo.created_at)}
+                    {formatRelativeAge(
+                      featuredVideo.updated_at ?? featuredVideo.created_at,
+                    )}
                   </small>
                 </span>
               </div>
             </div>
           </article>
-        ) : null}
+        ) : (
+          <div className="empty-state">
+            You haven't published a video yet. Your latest published video will
+            appear here.
+          </div>
+        )}
       </section>
 
+      {/* AI features banner */}
       <section className="ai-banner">
         <div className="ai-icon">
           <Clock3 size={18} />
@@ -177,21 +193,24 @@ export default function DiscoverPage() {
 
         <div className="ai-copy">
           <strong>Make every video more useful</strong>
+
           <span>
             Ask questions, explore key moments and discover ideas across your
             library.
           </span>
         </div>
 
-        <button>
+        <button type="button">
           Explore AI features <ArrowRight size={16} />
         </button>
       </section>
 
+      {/* Logged-in user's uploaded videos */}
       <section className="trending-section">
         <div className="section-heading compact">
           <div>
             <p className="eyebrow">YOUR COLLECTION</p>
+
             <h2>
               {search
                 ? `Results for "${searchParams.get("q")}"`
@@ -227,12 +246,10 @@ export default function DiscoverPage() {
                   <div className="video-card-text">
                     <h3>{video.title}</h3>
 
-                    <p>{video.original_filename || "Original video"}</p>
+                    <p>{video.description || "Original video"}</p>
 
                     <small>
-                      {formatFileSize(video.size_bytes)}
-                      {" · "}
-                      {formatRelativeAge(video.created_at)}
+e                      {formatRelativeAge(video.created_at)}
                     </small>
                   </div>
 
