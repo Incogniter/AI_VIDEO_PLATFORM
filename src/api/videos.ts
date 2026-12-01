@@ -32,11 +32,11 @@ export type VideoListResponse = {
   limit: number;
   offset: number;
 };
-export async function getVideos(
+export async function getMyVideos(
   limit = 20,
   offset = 0,
 ): Promise<VideoListResponse> {
-  const response = await apiClient.get<VideoListResponse>(API_ROUTES.videos, {
+  const response = await apiClient.get<VideoListResponse>(API_ROUTES.myVideos, {
     params: { limit, offset },
   });
 
