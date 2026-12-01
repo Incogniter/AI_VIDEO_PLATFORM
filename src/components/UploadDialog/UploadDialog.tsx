@@ -6,6 +6,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  LinearProgress,
 } from "@mui/material";
 import { FileVideo2, Upload, X } from "lucide-react";
 import {
@@ -45,7 +46,7 @@ export default function UploadDialog({ open, onClose }: Props) {
 
    onSuccess: async () => {
      await queryClient.invalidateQueries({
-       queryKey: ["videos"],
+     queryKey: ["my-videos"]
      });
 
      setUploadSession(null);
@@ -147,7 +148,7 @@ export default function UploadDialog({ open, onClose }: Props) {
       }
 
       await queryClient.invalidateQueries({
-        queryKey: ["videos"],
+      queryKey: ["my-videos"]
       });
 
       mutation.reset();
@@ -277,38 +278,26 @@ export default function UploadDialog({ open, onClose }: Props) {
           </label>
 
           <label className="form-field">
-            <span>Visibility</span>
+            <span>Publishing</span>
+
             <select
               value={visibility}
               onChange={(event) =>
                 setVisibility(event.target.value as VideoVisibility)
               }
-              disabled={Boolean(uploadSession)}
+              disabled={Boolean(uploadSession) || mutation.isPending}
             >
-              <option value="private">Private · not shared publicly</option>
-              <option value="public">
-                Public · intended to be shared publicly
-              </option>
-            </select>
-          </label>
+              <option value="private">Save as Draft</option>
 
-          {mutation.isPending && uploadSession && (
-            <div
-              className="upload-progress"
-              role="progressbar"
-              aria-label="Video upload progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={uploadProgress}
-            >
-              <span style={{ width: `${uploadProgress}%` }} />
-              <small>
-                {uploadProgress >= 100
-                  ? "Verifying upload…"
-                  : `Uploading ${uploadProgress}%`}
-              </small>
-            </div>
-          )}
+              <option value="public">Publish</option>
+            </select>
+
+            <small>
+              {visibility === "private"
+                ? "Only you can see this video."
+                : "This video will become publicly available after processing."}
+            </small>
+          </label>
           {fileError && (
             <p className="upload-error" role="alert">
               {fileError}
@@ -346,11 +335,12 @@ export default function UploadDialog({ open, onClose }: Props) {
               mutation.isPending
             }
           >
-            {mutation.isPending
-              ? "Uploading…"
-              : mutation.isError && uploadSession
-                ? "Retry upload"
-                : "Upload video"}
+            {mutation.isPending && (
+              <div className="upload-progress">
+                <LinearProgress variant="determinate" value={uploadProgress} />
+                <span>{uploadProgress}% uploaded</span>
+              </div>
+            )}
           </Button>
         </DialogActions>
       </form>

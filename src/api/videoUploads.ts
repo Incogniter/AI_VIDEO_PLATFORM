@@ -90,6 +90,21 @@ async function uploadWithTus(
   ).toString();
 
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let cancelRequested = false;
+
+    const settleResolve = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    const settleReject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+
     const upload = new TusUpload(file, {
       endpoint,
 
@@ -121,30 +136,52 @@ async function uploadWithTus(
       },
 
       onError: (error) => {
-        reject(error);
+        if (cancelRequested) {
+          settleReject(new UploadCancelledError());
+          return;
+        }
+
+        settleReject(error);
       },
 
       onSuccess: () => {
-        resolve();
+        if (cancelRequested) {
+          settleReject(new UploadCancelledError());
+          return;
+        }
+
+        settleResolve();
       },
     });
 
     onUploadCreated({
       abort: async () => {
-        await upload.abort(true);
+        if (settled || cancelRequested) return;
+
+        cancelRequested = true;
+
+        try {
+          await upload.abort(true);
+        } finally {
+          settleReject(new UploadCancelledError());
+        }
       },
     });
 
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
+        if (cancelRequested) return;
+
         if (previousUploads.length > 0) {
           upload.resumeFromPreviousUpload(previousUploads[0]);
         }
 
         upload.start();
       })
-      .catch(reject);
+      .catch((error) => {
+        settleReject(error);
+      });
   });
 }
 
@@ -209,12 +246,15 @@ export async function uploadVideoDirectly({
       onUploadCreated,
     );
   } catch (uploadError) {
+    if (uploadError instanceof UploadCancelledError) {
+      throw uploadError;
+    }
+
     console.error("[Upload] Upload failed:", uploadError);
 
     try {
       await cancelVideoUpload(session.video_id);
       onSessionCleared();
-      console.info("[Upload] Failed upload cleaned up");
     } catch (cleanupError) {
       console.error("[Upload] Cleanup failed:", cleanupError);
     }
@@ -224,4 +264,10 @@ export async function uploadVideoDirectly({
 
   console.info("[Upload] Verifying uploaded object");
   return completeVideoUpload(session.video_id);
+}
+export class UploadCancelledError extends Error {
+  constructor() {
+    super("Upload cancelled by user.");
+    this.name = "UploadCancelledError";
+  }
 }

@@ -12,15 +12,25 @@ export const GUEST_NAME = 'Guest'
 export const API_BASE_URL = 'http://localhost:8000/Synapse'
 export const API_RUNTIME_CONFIG_PATH = 'runtime-config.json'
 export const API_ROUTES = {
-  health: '/health',
-  videos: '/videos',
-  videoUploadInitiate: '/videos/upload/initiate',
-  currentUser: '/auth/me',
-  deviceLoginRequests: '/auth/device-login-requests',
-  videoUploadToken: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/upload-token`,
-  videoUploadComplete: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/complete`,
-  videoUploadCancel: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/upload`,
-} as const
+  health: "/health",
+  videos: "/videos",
+  videoUploadInitiate: "/videos/upload/initiate",
+  currentUser: "/auth/me",
+  deviceLoginRequests: "/auth/device-login-requests",
+  videoUploadToken: (videoId: string) =>
+    `/videos/${encodeURIComponent(videoId)}/upload-token`,
+  videoUploadComplete: (videoId: string) =>
+    `/videos/${encodeURIComponent(videoId)}/complete`,
+  videoUploadCancel: (videoId: string) =>
+    `/videos/${encodeURIComponent(videoId)}/upload`,
+  videoDelete: (videoId: string) => `/videos/${encodeURIComponent(videoId)}`,
+
+  videoVisibility: (videoId: string) =>
+    `/videos/${encodeURIComponent(videoId)}/visibility`,
+
+  videoRetry: (videoId: string) =>
+    `/videos/${encodeURIComponent(videoId)}/retry`,
+} as const;
 export const DEVICE_LOGIN = { channelPrefix: 'device-login:' } as const
 export const AUTH_CALLBACK_COPY = {
   confirmingTitle: 'Confirming your login',

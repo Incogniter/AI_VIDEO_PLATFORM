@@ -8,25 +8,20 @@ export type VideoStatus =
   | "ready"
   | "failed";
 
+export type VideoVisibility = "public" | "private";
+
 export type VideoSummary = {
   video_id: string;
-
   title: string;
   description: string;
-
   original_filename: string | null;
   mime_type: string | null;
-
   size_bytes: number | null;
   duration_seconds: number | null;
-
   thumbnail_url: string | null;
   video_url: string | null;
-
-  visibility: "public" | "private";
-
+  visibility: VideoVisibility;
   status: VideoStatus;
-
   created_at: string;
   updated_at: string;
 };
@@ -42,12 +37,28 @@ export async function getVideos(
   limit = 20,
   offset = 0,
 ): Promise<VideoListResponse> {
-  const response = await apiClient.get<VideoListResponse>(API_ROUTES.videos, {
-    params: {
-      limit,
-      offset,
-    },
+  return apiClient.get(`${API_ROUTES.videos}?limit=${limit}&offset=${offset}`);
+}
+
+export async function deleteVideo(videoId: string) {
+  const response = await apiClient.delete(API_ROUTES.videoDelete(videoId));
+
+  return response.data;
+}
+
+export async function updateVideoVisibility(
+  videoId: string,
+  visibility: VideoVisibility,
+) {
+  const response = await apiClient.patch(API_ROUTES.videoVisibility(videoId), {
+    visibility,
   });
+
+  return response.data;
+}
+
+export async function retryVideoProcessing(videoId: string) {
+  const response = await apiClient.post(API_ROUTES.videoRetry(videoId));
 
   return response.data;
 }
