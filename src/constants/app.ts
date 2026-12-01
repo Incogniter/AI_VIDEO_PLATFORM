@@ -14,6 +14,7 @@ export const API_RUNTIME_CONFIG_PATH = 'runtime-config.json'
 export const API_ROUTES = {
   health: "/health",
   videos: "/videos",
+  myVideos: "/videos/mine",
   videoUploadInitiate: "/videos/upload/initiate",
   currentUser: "/auth/me",
   deviceLoginRequests: "/auth/device-login-requests",

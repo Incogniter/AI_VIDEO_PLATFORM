@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { getVideos } from "../api/videos";
+import { getMyVideos } from "../api/videos";
 
 const PAGE_SIZE = 20;
 
@@ -7,7 +7,7 @@ export function useMyVideos() {
   return useInfiniteQuery({
     queryKey: ["my-videos"],
 
-    queryFn: ({ pageParam }) => getVideos(PAGE_SIZE, pageParam),
+    queryFn: ({ pageParam }) => getMyVideos(PAGE_SIZE, pageParam),
 
     initialPageParam: 0,
 
