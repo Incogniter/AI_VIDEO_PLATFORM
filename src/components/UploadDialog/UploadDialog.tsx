@@ -44,8 +44,13 @@ export default function UploadDialog({ open, onClose }: Props) {
     mutationFn: uploadVideoDirectly,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
+        queryKey: ["videos"],
       });
+
+      setUploadSession(null);
+      setUploadHandle(null);
+      setUploadProgress(100);
+
       onClose();
     },
   });
@@ -59,6 +64,8 @@ export default function UploadDialog({ open, onClose }: Props) {
       setVisibility("private");
       setUploadProgress(0);
       setUploadSession(null);
+      setUploadHandle(null);
+      setIsCancelling(false);
       mutation.reset();
     }
   }, [open]);
@@ -74,21 +81,21 @@ export default function UploadDialog({ open, onClose }: Props) {
       return;
     }
     setFileError("");
-   mutation.mutate({
-     file,
-     metadata: {
-       title: title.trim(),
-       description: description.trim(),
-       filename: file.name,
-       mime_type: file.type,
-       size_bytes: file.size,
-       visibility,
-     },
-     previousSession: uploadSession,
-     onProgress: setUploadProgress,
-     onSession: setUploadSession,
-     onUploadCreated: setUploadHandle,
-   });
+    mutation.mutate({
+      file,
+      metadata: {
+        title: title.trim(),
+        description: description.trim(),
+        filename: file.name,
+        mime_type: file.type,
+        size_bytes: file.size,
+        visibility,
+      },
+      previousSession: uploadSession,
+      onProgress: setUploadProgress,
+      onSession: setUploadSession,
+      onUploadCreated: setUploadHandle,
+    });
   }
 
   function selectFile(selectedFile?: File) {
@@ -130,7 +137,7 @@ export default function UploadDialog({ open, onClose }: Props) {
       }
 
       await queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
+        queryKey: ["videos"],
       });
 
       mutation.reset();
@@ -150,11 +157,17 @@ export default function UploadDialog({ open, onClose }: Props) {
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (isCancelling) return;
+
+        if (mutation.isPending || uploadSession) {
+          void handleCancelUpload();
+        } else {
+          onClose();
+        }
+      }}
       fullWidth
       maxWidth="sm"
-      aria-labelledby="upload-title"
-      PaperProps={{ className: "upload-dialog-paper" }}
     >
       <form onSubmit={submit}>
         <DialogTitle className="upload-dialog-title" id="upload-title">
