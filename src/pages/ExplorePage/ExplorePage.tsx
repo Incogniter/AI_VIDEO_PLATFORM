@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bookmark, FileVideo, Lock, Globe } from "lucide-react";
-import { Chip } from "@mui/material";
-
+import { Bookmark, FileVideo } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { useVideos } from "../../hooks/useVideos";
 import { formatRelativeAge } from "../../utils/formatRelativeAge";
@@ -19,31 +17,21 @@ function formatFileSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatDuration(seconds: number | null): string {
-  if (seconds == null) return "Duration unavailable";
-
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const remainingSeconds = seconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+export function formatDuration(seconds?: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
+    return "00:00:00";
   }
 
-  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+  const totalSeconds = Math.floor(seconds);
+
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const remainingSeconds = totalSeconds % 60;
+
+  return [hours, minutes, remainingSeconds]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
 }
-
-// function getStatusLabel(status: string): string {
-//   const labels: Record<string, string> = {
-//     uploading: "Uploading",
-//     uploaded: "Uploaded",
-//     processing: "Processing",
-//     ready: "Ready",
-//     failed: "Failed",
-//   };
-
-//   return labels[status] ?? status;
-// }
 
 export default function ExplorePage() {
   const [saved, setSaved] = useState<string[]>([]);
@@ -119,10 +107,6 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
                   <FileVideo size={42} />
                 )}
 
-                {/* <span className="cover-label">
-                  {video.visibility.toUpperCase()}
-                </span> */}
-
                 <span className="duration">
                   {formatDuration(video.duration_seconds)}
                 </span>
@@ -143,22 +127,6 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
                     {" · "}
                     {formatRelativeAge(video.created_at)}
                   </small>
-
-                  {/* <div className="video-card-status">
-                    <Chip size="small" label={getStatusLabel(video.status)} />
-
-                    <Chip
-                      size="small"
-                      icon={
-                        video.visibility === "private" ? (
-                          <Lock size={13} />
-                        ) : (
-                          <Globe size={13} />
-                        )
-                      }
-                      label={video.visibility}
-                    />
-                  </div> */}
                 </div>
 
                 <button
