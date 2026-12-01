@@ -449,7 +449,7 @@ def process_video(video_id: str) -> None:
                         text("""
                             UPDATE public.videos
                             SET
-                                status = 'uploaded',
+                                status = 'processing',
                                 updated_at = NOW()
                             WHERE id = :video_id
                               AND status = 'processing'
