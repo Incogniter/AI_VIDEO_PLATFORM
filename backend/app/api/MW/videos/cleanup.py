@@ -31,9 +31,12 @@ def delete_storage_objects(paths: list[str]) -> None:
             "Supabase Storage cleanup is not configured."
         )
 
-    unique_paths = list(dict.fromkeys(
-        path for path in paths if path
-    ))
+    # Remove empty paths and duplicates.
+    unique_paths = list(
+        dict.fromkeys(
+            path for path in paths if path
+        )
+    )
 
     if not unique_paths:
         return
@@ -54,27 +57,44 @@ def delete_storage_objects(paths: list[str]) -> None:
         f"/storage/v1/object/{bucket}"
     )
 
-    response = httpx.delete(
-        url,
-        headers=headers,
-        json={
-            "prefixes": unique_paths,
-        },
-        timeout=30.0,
-    )
+    try:
+        # Supabase Storage bulk deletion.
+        response = httpx.request(
+            method="DELETE",
+            url=url,
+            headers=headers,
+            json={
+                "prefixes": unique_paths,
+            },
+            timeout=30.0,
+        )
 
-    if response.status_code not in (200, 204):
+        response.raise_for_status()
+
+    except httpx.HTTPStatusError as exc:
         logger.error(
-            "Storage cleanup failed: status=%s body=%s",
-            response.status_code,
-            response.text[:500],
+            "Supabase Storage cleanup failed: status=%s body=%s",
+            exc.response.status_code,
+            exc.response.text[:500],
         )
 
         raise RuntimeError(
             "Could not delete video Storage objects."
+        ) from exc
+
+    except httpx.HTTPError as exc:
+        logger.exception(
+            "Supabase Storage request failed."
         )
 
+        raise RuntimeError(
+            "Could not connect to Supabase Storage."
+        ) from exc
 
+    logger.info(
+        "Supabase Storage cleanup successful: deleted_paths=%s",
+        len(unique_paths),
+    )
 def cleanup_processing_artifacts(
     thumbnail_path: str | None,
 ) -> None:
