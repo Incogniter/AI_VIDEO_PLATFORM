@@ -85,7 +85,7 @@ def initiate_video_upload(db: Session, user: dict, payload: dict) -> dict[str, o
         raise HTTPException(status_code=401, detail="A valid user session is required.") from exc
 
     video_id = uuid4()
-    storage_path = f"{user_id}/videos/{video_id}/original{extension}"    
+    storage_path = f"videos/{user_id}/{video_id}/original{extension}"    
     try:
         db.execute(
             text(
@@ -142,7 +142,10 @@ def refresh_video_upload_token(db: Session, user: dict, video_id: UUID) -> dict[
     try:
         user_id = UUID(str(user["id"]))
     except (KeyError, ValueError) as exc:
-        raise HTTPException(status_code=401, detail="A valid user session is required.") from exc
+        raise HTTPException(
+            status_code=401,
+            detail="A valid user session is required."
+        ) from exc
 
     try:
         video = db.execute(
@@ -155,22 +158,47 @@ def refresh_video_upload_token(db: Session, user: dict, video_id: UUID) -> dict[
                   AND created_at > NOW() - INTERVAL '24 hours'
                 """
             ),
-            {"id": str(video_id), "user_id": str(user_id)},
+            {
+                "id": str(video_id),
+                "user_id": str(user_id)
+            },
         ).mappings().first()
+
         db.rollback()
+
     except SQLAlchemyError as exc:
         db.rollback()
-        raise HTTPException(status_code=503, detail="Could not resume this video upload.") from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Could not resume this video upload."
+        ) from exc
 
     if not video:
-        raise HTTPException(status_code=404, detail="Video upload not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Video upload not found."
+        )
+
+    expected_prefix = f"videos/{user_id}/{video_id}/"
+
+    if not video["storage_path"].startswith(expected_prefix):
+        logger.error(
+            "Video upload path does not match its owner and id: video_id=%s",
+            video_id
+        )
+        raise HTTPException(
+            status_code=409,
+            detail="This video upload cannot be resumed."
+        )
+
     if video["status"] != "uploading":
-        raise HTTPException(status_code=409, detail="This video is not waiting for an upload.")
-    if not video["storage_path"].startswith(f"{user_id}/videos/{video_id}/"):
-        logger.error("Video upload path does not match its owner and id")
-        raise HTTPException(status_code=409, detail="This video upload cannot be resumed.")
+        raise HTTPException(
+            status_code=409,
+            detail="This video is not waiting for an upload."
+        )
 
     upload_token = _create_signed_upload_token(video["storage_path"])
+
     return {
         "video_id": str(video_id),
         "bucket_name": VIDEO_STORAGE_BUCKET,
@@ -180,8 +208,6 @@ def refresh_video_upload_token(db: Session, user: dict, video_id: UUID) -> dict[
         "expires_in": SIGNED_UPLOAD_TTL_SECONDS,
         "chunk_size": TUS_CHUNK_SIZE_BYTES,
     }
-
-
 def complete_video_upload(db: Session, user: dict, video_id: UUID) -> dict[str, str]:
     try:
         user_id = UUID(str(user["id"]))
