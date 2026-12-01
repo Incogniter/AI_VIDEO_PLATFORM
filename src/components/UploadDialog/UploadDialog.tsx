@@ -40,15 +40,27 @@ export default function UploadDialog({ open, onClose }: Props) {
   } | null>(null);
 
   const [isCancelling, setIsCancelling] = useState(false);
-  const mutation = useMutation({
-    mutationFn: uploadVideoDirectly,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
-      });
-      onClose();
-    },
-  });
+ const mutation = useMutation({
+   mutationFn: uploadVideoDirectly,
+
+   onSuccess: async () => {
+     await queryClient.invalidateQueries({
+       queryKey: ["videos"],
+     });
+
+     setUploadSession(null);
+     setUploadHandle(null);
+     setUploadProgress(100);
+
+     onClose();
+   },
+
+   onError: () => {
+     setUploadSession(null);
+     setUploadHandle(null);
+     setUploadProgress(0);
+   },
+ });
 
   useEffect(() => {
     if (!open) {
@@ -59,6 +71,8 @@ export default function UploadDialog({ open, onClose }: Props) {
       setVisibility("private");
       setUploadProgress(0);
       setUploadSession(null);
+      setUploadHandle(null);
+      setIsCancelling(false);
       mutation.reset();
     }
   }, [open]);
@@ -74,21 +88,21 @@ export default function UploadDialog({ open, onClose }: Props) {
       return;
     }
     setFileError("");
-   mutation.mutate({
-     file,
-     metadata: {
-       title: title.trim(),
-       description: description.trim(),
-       filename: file.name,
-       mime_type: file.type,
-       size_bytes: file.size,
-       visibility,
-     },
-     previousSession: uploadSession,
-     onProgress: setUploadProgress,
-     onSession: setUploadSession,
-     onUploadCreated: setUploadHandle,
-   });
+    mutation.mutate({
+      file,
+      metadata: {
+        title: title.trim(),
+        description: description.trim(),
+        filename: file.name,
+        mime_type: file.type,
+        size_bytes: file.size,
+        visibility,
+      },
+      previousSession: uploadSession,
+      onProgress: setUploadProgress,
+      onSession: setUploadSession,
+      onUploadCreated: setUploadHandle,
+    });
   }
 
   function selectFile(selectedFile?: File) {
@@ -130,7 +144,7 @@ export default function UploadDialog({ open, onClose }: Props) {
       }
 
       await queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
+        queryKey: ["videos"],
       });
 
       mutation.reset();
@@ -149,12 +163,19 @@ export default function UploadDialog({ open, onClose }: Props) {
   }
   return (
     <Dialog
+      className="upload-dialog"
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (isCancelling) return;
+
+        if (mutation.isPending || uploadSession) {
+          void handleCancelUpload();
+        } else {
+          onClose();
+        }
+      }}
       fullWidth
       maxWidth="sm"
-      aria-labelledby="upload-title"
-      PaperProps={{ className: "upload-dialog-paper" }}
     >
       <form onSubmit={submit}>
         <DialogTitle className="upload-dialog-title" id="upload-title">
@@ -196,7 +217,17 @@ export default function UploadDialog({ open, onClose }: Props) {
             <span className="file-picker-icon">
               <FileVideo2 size={21} />
             </span>
-            <strong>{file ? file.name : "Choose a video to upload"}</strong>
+            <strong
+              className="file-picker-name"
+              title={file?.name}
+              aria-label={
+                file
+                  ? `Selected file: ${file.name}`
+                  : "Choose a video to upload"
+              }
+            >
+              {file ? file.name : "Choose a video to upload"}
+            </strong>{" "}
             <small>
               {file
                 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
