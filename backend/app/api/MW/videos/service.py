@@ -880,3 +880,98 @@ def retry_failed_video(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retry video processing.",
         ) from exc
+        
+def get_recently_published_video(
+    db: Session,
+    user: dict,
+) -> dict[str, object]:
+
+    user_id = _get_user_id(user)
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT
+                    id,
+                    title,
+                    description,
+                    storage_path,
+                    thumbnail_path,
+                    original_filename,
+                    mime_type,
+                    size_bytes,
+                    duration_seconds,
+                    visibility,
+                    status,
+                    created_at,
+                    updated_at
+                FROM public.videos
+                WHERE user_id = :user_id
+                  AND visibility = 'public'
+                  AND status = 'ready'
+                ORDER BY updated_at DESC, created_at DESC
+                LIMIT 1
+            """),
+            {"user_id": str(user_id)},
+        ).mappings().all()
+
+        storage_paths = []
+
+        for row in rows:
+            if row["storage_path"]:
+                storage_paths.append(row["storage_path"])
+
+            if row["thumbnail_path"]:
+                storage_paths.append(row["thumbnail_path"])
+
+        signed_urls = create_signed_storage_urls(storage_paths)
+
+        items = [
+            {
+                "video_id": str(row["id"]),
+                "title": row["title"],
+                "description": row["description"] or "",
+                "original_filename": row["original_filename"],
+                "mime_type": row["mime_type"],
+                "size_bytes": row["size_bytes"],
+                "duration_seconds": (
+                    float(row["duration_seconds"])
+                    if row["duration_seconds"] is not None
+                    else None
+                ),
+                "visibility": row["visibility"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "thumbnail_url": (
+                    signed_urls.get(row["thumbnail_path"])
+                    if row["thumbnail_path"]
+                    else None
+                ),
+                "video_url": (
+                    signed_urls.get(row["storage_path"])
+                    if row["storage_path"]
+                    else None
+                ),
+            }
+            for row in rows
+        ]
+
+        return {
+            "items": items,
+            "total": len(items),
+            "limit": 1,
+            "offset": 0,
+        }
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not retrieve recently published video."
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retrieve your recently published video.",
+        ) from exc

@@ -27,6 +27,7 @@ from app.api.MW.videos.service import (
     retry_failed_video,
     update_video_visibility,
     get_my_videos,
+    get_recently_published_video
 )
 
 from app.db.session import get_db
@@ -245,4 +246,17 @@ def list_my_video_library(
         user=user,
         limit=limit,
         offset=offset,
+    )
+@router.get(
+    "/mine/published",
+    response_model=VideoListResponse,
+)
+def get_latest_published_video(
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, object]:
+
+    return get_recently_published_video(
+        db=db,
+        user=user,
     )
