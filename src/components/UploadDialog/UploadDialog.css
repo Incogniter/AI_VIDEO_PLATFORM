@@ -16,7 +16,17 @@
   display: grid;
   gap: 8px;
 }
-
+.file-picker-name {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  box-sizing: border-box;
+}
 .upload-dialog-title .eyebrow {
   font-size: 9px;
 }
@@ -193,4 +203,56 @@
 
 .upload-dialog-actions .MuiButton-contained:hover {
   background: #d5f995;
+}
+/* Dialog responsiveness */
+.upload-dialog .MuiDialog-paper {
+  width: 100%;
+  max-width: 600px;
+  margin: 16px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+  .upload-dialog .MuiDialog-paper {
+    width: calc(100% - 16px);
+    max-width: none;
+    margin: 8px;
+    border-radius: 12px !important;
+  }
+
+  .upload-dialog-title {
+    padding: 18px 16px 12px !important;
+  }
+
+  .upload-dialog-title strong {
+    font-size: 19px;
+  }
+
+  .upload-dialog-content {
+    padding: 10px 16px 14px !important;
+    gap: 14px;
+  }
+
+  .file-picker {
+    width: 100%;
+    min-width: 0;
+    min-height: 135px;
+    padding: 14px;
+    box-sizing: border-box;
+  }
+
+  .file-picker-name {
+    font-size: 11px;
+  }
+
+  .upload-dialog-actions {
+    padding: 10px 16px 16px !important;
+    flex-wrap: wrap;
+  }
+
+  .upload-dialog-actions .MuiButton-root {
+    min-width: 80px;
+  }
 }

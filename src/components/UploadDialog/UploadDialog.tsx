@@ -40,20 +40,27 @@ export default function UploadDialog({ open, onClose }: Props) {
   } | null>(null);
 
   const [isCancelling, setIsCancelling] = useState(false);
-  const mutation = useMutation({
-    mutationFn: uploadVideoDirectly,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["videos"],
-      });
+ const mutation = useMutation({
+   mutationFn: uploadVideoDirectly,
 
-      setUploadSession(null);
-      setUploadHandle(null);
-      setUploadProgress(100);
+   onSuccess: async () => {
+     await queryClient.invalidateQueries({
+       queryKey: ["videos"],
+     });
 
-      onClose();
-    },
-  });
+     setUploadSession(null);
+     setUploadHandle(null);
+     setUploadProgress(100);
+
+     onClose();
+   },
+
+   onError: () => {
+     setUploadSession(null);
+     setUploadHandle(null);
+     setUploadProgress(0);
+   },
+ });
 
   useEffect(() => {
     if (!open) {
@@ -156,6 +163,7 @@ export default function UploadDialog({ open, onClose }: Props) {
   }
   return (
     <Dialog
+      className="upload-dialog"
       open={open}
       onClose={() => {
         if (isCancelling) return;
@@ -209,7 +217,17 @@ export default function UploadDialog({ open, onClose }: Props) {
             <span className="file-picker-icon">
               <FileVideo2 size={21} />
             </span>
-            <strong>{file ? file.name : "Choose a video to upload"}</strong>
+            <strong
+              className="file-picker-name"
+              title={file?.name}
+              aria-label={
+                file
+                  ? `Selected file: ${file.name}`
+                  : "Choose a video to upload"
+              }
+            >
+              {file ? file.name : "Choose a video to upload"}
+            </strong>{" "}
             <small>
               {file
                 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
