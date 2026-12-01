@@ -85,7 +85,7 @@ def initiate_video_upload(db: Session, user: dict, payload: dict) -> dict[str, o
         raise HTTPException(status_code=401, detail="A valid user session is required.") from exc
 
     video_id = uuid4()
-    storage_path = f"{user_id}/videos/{video_id}/original{extension}"
+    storage_path = f"{user_id}/videos/{video_id}/original{extension}"    
     try:
         db.execute(
             text(
