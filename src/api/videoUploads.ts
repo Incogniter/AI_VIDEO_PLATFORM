@@ -8,6 +8,7 @@ import {
 } from "../constants/app";
 
 import {
+  supabase,
   SUPABASE_PUBLISHABLE_KEY,
   SUPABASE_STORAGE_URL,
 } from "../auth/supabase";
@@ -18,9 +19,7 @@ export type VideoUploadSession = {
   video_id: string;
   bucket_name: string;
   storage_path: string;
-  upload_token: string;
   mime_type: string;
-  expires_in: number;
   chunk_size: number;
 };
 
@@ -41,18 +40,14 @@ type UploadOptions = {
   onSession: (session: VideoUploadSession) => void;
 };
 
-async function initiateVideoUpload(metadata: VideoUploadMetadata,): Promise<VideoUploadSession> {
+async function initiateVideoUpload(
+  metadata: VideoUploadMetadata,
+): Promise<VideoUploadSession> {
   const response = await apiClient.post<VideoUploadSession>(
     API_ROUTES.videoUploadInitiate,
     metadata,
   );
-  return response.data;
-}
 
-async function renewVideoUploadToken(videoId: string,): Promise<VideoUploadSession> {
-  const response = await apiClient.post<VideoUploadSession>(
-    API_ROUTES.videoUploadToken(videoId),
-  );
   return response.data;
 }
 
@@ -61,31 +56,24 @@ async function completeVideoUpload(videoId: string) {
     video_id: string;
     status: "uploaded";
   }>(API_ROUTES.videoUploadComplete(videoId));
+
   return response.data;
 }
 
-function uploadWithTus(
+async function uploadWithTus(
   file: File,
   session: VideoUploadSession,
+  accessToken: string,
   onProgress: (percentage: number) => void,
 ): Promise<void> {
   if (!SUPABASE_STORAGE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    return Promise.reject(
-      new Error("Supabase Storage is not configured."),
-    );
+    throw new Error("Supabase Storage is not configured.");
   }
 
   const endpoint = new URL(
     "/storage/v1/upload/resumable",
     SUPABASE_STORAGE_URL,
   ).toString();
-  console.info("[TUS] Configuration:", {
-    endpoint,
-    bucket: session.bucket_name,
-    storagePath: session.storage_path,
-    chunkSize: session.chunk_size,
-    fileSize: file.size,
-  });
 
   return new Promise<void>((resolve, reject) => {
     const upload = new TusUpload(file, {
@@ -93,7 +81,7 @@ function uploadWithTus(
 
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
-        "x-signature": session.upload_token,
+        Authorization: `Bearer ${accessToken}`,
         "x-upsert": "false",
       },
 
@@ -134,27 +122,17 @@ function uploadWithTus(
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
-        console.info(
-          "[TUS] Previous upload records:",
-          previousUploads.length,
-        );
+        console.info("[TUS] Previous upload records:", previousUploads.length);
 
         if (previousUploads.length > 0) {
-          upload.resumeFromPreviousUpload(
-            previousUploads[0],
-          );
+          upload.resumeFromPreviousUpload(previousUploads[0]);
         }
 
         console.info("[TUS] Starting upload");
-
         upload.start();
       })
       .catch((error) => {
-        console.error(
-          "[TUS] Could not initialize upload:",
-          error,
-        );
-
+        console.error("[TUS] Could not initialize upload:", error);
         reject(error);
       });
   });
@@ -167,6 +145,25 @@ export async function uploadVideoDirectly({
   onProgress,
   onSession,
 }: UploadOptions) {
+  if (!supabase) {
+    throw new Error("Supabase authentication is not configured.");
+  }
+
+  const {
+    data: { session: authSession },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error) {
+    throw error;
+  }
+
+  const accessToken = authSession?.access_token;
+
+  if (!accessToken) {
+    throw new Error("Your session has expired. Please log in again.");
+  }
+
   let session: VideoUploadSession;
 
   if (previousSession) {
@@ -174,32 +171,26 @@ export async function uploadVideoDirectly({
       "[Upload] Resuming existing session:",
       previousSession.video_id,
     );
+
     try {
-      return await completeVideoUpload(
-        previousSession.video_id,
-      );
+      return await completeVideoUpload(previousSession.video_id);
     } catch (error) {
-      if (
-        !(error instanceof ApiError) ||
-        error.status !== 409
-      ) {
+      if (!(error instanceof ApiError) || error.status !== 409) {
         throw error;
       }
     }
-    session = await renewVideoUploadToken(
-      previousSession.video_id,
-    );
+
+    session = previousSession;
   } else {
     console.info("[Upload] Creating a new upload session");
     session = await initiateVideoUpload(metadata);
   }
 
   onSession(session);
-  await uploadWithTus(
-    file,
-    session,
-    onProgress,
-  );
+
+  await uploadWithTus(file, session, accessToken, onProgress);
+
   console.info("[Upload] Verifying uploaded object");
+
   return completeVideoUpload(session.video_id);
 }
