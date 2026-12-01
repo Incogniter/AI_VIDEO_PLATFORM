@@ -1,24 +1,10 @@
-import {
-  useInfiniteQuery,
-  type InfiniteData,
-  type UseInfiniteQueryResult,
-} from "@tanstack/react-query";
-
-import { getVideos, type VideoListResponse } from "../api/videos";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { getVideos } from "../api/videos";
 
 const PAGE_SIZE = 20;
 
-export function useMyVideos(): UseInfiniteQueryResult<
-  InfiniteData<VideoListResponse, number>,
-  Error
-> {
-  return useInfiniteQuery<
-    VideoListResponse,
-    Error,
-    InfiniteData<VideoListResponse, number>,
-    ["my-videos"],
-    number
-  >({
+export function useMyVideos() {
+  return useInfiniteQuery({
     queryKey: ["my-videos"],
 
     queryFn: ({ pageParam }) => getVideos(PAGE_SIZE, pageParam),

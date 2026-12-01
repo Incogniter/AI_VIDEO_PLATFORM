@@ -63,6 +63,7 @@ export default function ProfilePage() {
 
   const [actionError, setActionError] = useState("");
   const videosQuery = useMyVideos();
+  const fetchNextPage = videosQuery.fetchNextPage;
   const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const backendUser = useQuery({
@@ -484,10 +485,7 @@ export default function ProfilePage() {
               {videosQuery.isFetchNextPageError && (
                 <div className="my-videos-state error">
                   Could not load more videos.
-                  <Button
-                    size="small"
-                    onClick={() => videosQuery.fetchNextPage()}
-                  >
+                  <Button size="small" onClick={() => void fetchNextPage()}>
                     Try again
                   </Button>
                 </div>

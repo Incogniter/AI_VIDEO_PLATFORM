@@ -41,25 +41,30 @@ export default function UploadDialog({ open, onClose }: Props) {
   } | null>(null);
 
   const [isCancelling, setIsCancelling] = useState(false);
- const mutation = useMutation({
-   mutationFn: uploadVideoDirectly,
+const mutation = useMutation({
+  mutationFn: uploadVideoDirectly,
 
-   onSuccess: async () => {
-     await queryClient.invalidateQueries({
-     queryKey: ["my-videos"]
-     });
+  onSuccess: async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["my-videos"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["videos"],
+      }),
+    ]);
 
-     setUploadSession(null);
-     setUploadHandle(null);
-     setUploadProgress(100);
+    setUploadSession(null);
+    setUploadHandle(null);
+    setUploadProgress(100);
 
-     onClose();
-   },
+    onClose();
+  },
 
-   onError: () => {
-     setUploadHandle(null);
-   },
- });
+  onError: () => {
+    setUploadHandle(null);
+  },
+});
 
   useEffect(() => {
     if (!open) {
@@ -332,14 +337,17 @@ export default function UploadDialog({ open, onClose }: Props) {
               Boolean(fileError) ||
               !title.trim() ||
               !description.trim() ||
-              mutation.isPending
+              mutation.isPending ||
+              isCancelling
             }
           >
-            {mutation.isPending && (
+            {mutation.isPending ? (
               <div className="upload-progress">
                 <LinearProgress variant="determinate" value={uploadProgress} />
                 <span>{uploadProgress}% uploaded</span>
               </div>
+            ) : (
+              "Upload video"
             )}
           </Button>
         </DialogActions>
