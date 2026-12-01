@@ -56,9 +56,7 @@ export default function UploadDialog({ open, onClose }: Props) {
    },
 
    onError: () => {
-     setUploadSession(null);
      setUploadHandle(null);
-     setUploadProgress(0);
    },
  });
 
@@ -102,6 +100,11 @@ export default function UploadDialog({ open, onClose }: Props) {
       onProgress: setUploadProgress,
       onSession: setUploadSession,
       onUploadCreated: setUploadHandle,
+      onSessionCleared: () => {
+        setUploadSession(null);
+        setUploadHandle(null);
+        setUploadProgress(0);
+      },
     });
   }
 
