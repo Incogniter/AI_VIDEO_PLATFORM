@@ -1,20 +1,34 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, status, Query
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Query,
+    status,
+)
+
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+
 from app.api.MW.auth.service import get_current_user
-from app.api.MW.videos.service import (
-    complete_video_upload,
-    initiate_video_upload,
-    get_user_videos,
-    cancel_video_upload,update_video_visibility,retry_failed_video,
-)
-from fastapi import BackgroundTasks
-from app.api.MW.videos.processing import process_video
-from app.db.session import get_db
-from datetime import datetime
+
 from app.api.MW.videos.cleanup import delete_video
+
+from app.api.MW.videos.processing import process_video
+
+from app.api.MW.videos.service import (
+    cancel_video_upload,
+    complete_video_upload,
+    get_user_videos,
+    initiate_video_upload,
+    retry_failed_video,
+    update_video_visibility,
+)
+
+from app.db.session import get_db
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
 

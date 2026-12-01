@@ -4,25 +4,30 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.MW.router import router as mw_router
+from app.api.MW.videos.processing import (
+    recover_interrupted_video_processing,
+)
 from app.core.config import get_settings
 from app.db.session import close_database_connection
+
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    recover_interrupted_video_processing()
     yield
     close_database_connection()
-
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="0.1.0",
     description="Backend API for the AI Video & Communication Platform",
     lifespan=lifespan,
-    openapi_url=None
+    openapi_url=None,
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,4 +37,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(mw_router, prefix=settings.API_V1_PREFIX)
+
+app.include_router(
+    mw_router,
+    prefix=settings.API_V1_PREFIX,
+)
