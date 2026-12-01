@@ -1,5 +1,5 @@
 .profile-page {
-  max-width: 760px;
+  max-width: 100%;
   padding-top: 8px;
 }
 
@@ -21,7 +21,7 @@
 }
 
 .profile-card {
-  max-width: 560px;
+  max-width: 100%;
   padding: 22px;
   border: 1px solid #292e2f;
   border-radius: 15px;
