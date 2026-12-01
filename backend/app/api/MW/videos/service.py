@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-
+from app.core.config import get_settings
 from app.api.MW.videos.constants import (
     MAX_VIDEO_UPLOAD_BYTES,
     TUS_CHUNK_SIZE_BYTES,
@@ -481,7 +481,83 @@ def cancel_video_upload(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not cancel this video upload.",
         ) from exc
-        
+def create_signed_storage_urls(
+    paths: list[str],
+) -> dict[str, str]:
+
+    settings = get_settings()
+
+    if not paths:
+        return {}
+
+    if (
+        not settings.SUPABASE_URL
+        or not settings.SUPABASE_SERVICE_ROLE_KEY
+    ):
+        logger.error("Supabase Storage signing is not configured.")
+        return {}
+
+    unique_paths = list(dict.fromkeys(paths))
+
+    admin_key = settings.SUPABASE_SERVICE_ROLE_KEY
+
+    headers = {
+        "apikey": admin_key,
+        "Content-Type": "application/json",
+    }
+
+    if not admin_key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {admin_key}"
+
+    url = (
+        f"{settings.SUPABASE_URL}"
+        f"/storage/v1/object/sign/{VIDEO_STORAGE_BUCKET}"
+    )
+
+    try:
+
+        response = httpx.post(
+            url,
+            headers=headers,
+            json={
+                "expiresIn": 14400,
+                "paths": unique_paths,
+            },
+            timeout=15.0,
+        )
+
+        response.raise_for_status()
+
+        results = response.json()
+
+        signed_urls = {}
+
+        for item in results:
+
+            path = item.get("path")
+            signed_url = item.get("signedURL")
+
+            if not path or not signed_url:
+                continue
+
+            if signed_url.startswith("http"):
+                signed_urls[path] = signed_url
+            else:
+                signed_urls[path] = (
+                    f"{settings.SUPABASE_URL}"
+                    f"/storage/v1{signed_url}"
+                )
+
+        return signed_urls
+
+    except (httpx.HTTPError, ValueError):
+
+        logger.exception(
+            "Could not generate signed Storage URLs."
+        )
+
+        return {}
+
 def get_user_videos(
     db: Session,
     user: dict,
@@ -492,13 +568,16 @@ def get_user_videos(
     user_id = _get_user_id(user)
 
     try:
+
         total = db.execute(
             text("""
                 SELECT COUNT(*)
                 FROM public.videos
                 WHERE user_id = :user_id
             """),
-            {"user_id": str(user_id)},
+            {
+                "user_id": str(user_id),
+            },
         ).scalar_one()
 
         rows = db.execute(
@@ -507,6 +586,8 @@ def get_user_videos(
                     id,
                     title,
                     description,
+                    storage_path,
+                    thumbnail_path,
                     original_filename,
                     mime_type,
                     size_bytes,
@@ -528,26 +609,58 @@ def get_user_videos(
             },
         ).mappings().all()
 
-        items = [
-            {
-                "video_id": str(row["id"]),
-                "title": row["title"],
-                "description": row["description"] or "",
-                "original_filename": row["original_filename"],
-                "mime_type": row["mime_type"],
-                "size_bytes": row["size_bytes"],
-                "duration_seconds": (
-                    float(row["duration_seconds"])
-                    if row["duration_seconds"] is not None
-                    else None
-                ),
-                "visibility": row["visibility"],
-                "status": row["status"],
-                "created_at": row["created_at"],
-                "updated_at": row["updated_at"],
-            }
-            for row in rows
-        ]
+        # Collect all Storage paths.
+        storage_paths = []
+
+        for row in rows:
+
+            if row["storage_path"]:
+                storage_paths.append(row["storage_path"])
+
+            if row["thumbnail_path"]:
+                storage_paths.append(row["thumbnail_path"])
+
+        # Generate signed URLs in one request.
+        signed_urls = create_signed_storage_urls(
+            storage_paths
+        )
+
+        items = []
+
+        for row in rows:
+
+            items.append(
+                {
+                    "video_id": str(row["id"]),
+                    "title": row["title"],
+                    "description": row["description"] or "",
+                    "original_filename": row["original_filename"],
+                    "mime_type": row["mime_type"],
+                    "size_bytes": row["size_bytes"],
+                    "duration_seconds": (
+                        float(row["duration_seconds"])
+                        if row["duration_seconds"] is not None
+                        else None
+                    ),
+                    "visibility": row["visibility"],
+                    "status": row["status"],
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+
+                    # New fields.
+                    "thumbnail_url": (
+                        signed_urls.get(row["thumbnail_path"])
+                        if row["thumbnail_path"]
+                        else None
+                    ),
+
+                    "video_url": (
+                        signed_urls.get(row["storage_path"])
+                        if row["storage_path"]
+                        else None
+                    ),
+                }
+            )
 
         return {
             "items": items,
@@ -557,6 +670,7 @@ def get_user_videos(
         }
 
     except SQLAlchemyError as exc:
+
         db.rollback()
 
         logger.exception(

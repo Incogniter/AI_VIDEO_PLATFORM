@@ -10,6 +10,8 @@ from app.api.MW.videos.service import (
     get_user_videos,
     cancel_video_upload
 )
+from fastapi import BackgroundTasks
+from app.api.MW.videos.processing import process_video
 from app.db.session import get_db
 from datetime import datetime
 router = APIRouter(prefix="/videos", tags=["Videos"])
@@ -44,6 +46,8 @@ class VideoSummaryResponse(BaseModel):
     mime_type: str | None
     size_bytes: int | None
     duration_seconds: float | None
+    thumbnail_url: str | None = None
+    video_url: str | None = None
     visibility: Literal["public", "private"]
     status: Literal[
         "uploading",
@@ -52,9 +56,9 @@ class VideoSummaryResponse(BaseModel):
         "ready",
         "failed",
     ]
+
     created_at: datetime
     updated_at: datetime
-
 
 class VideoListResponse(BaseModel):
     items: list[VideoSummaryResponse]
@@ -88,14 +92,22 @@ def start_video_upload(
 )
 def confirm_video_upload(
     video_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
-    return complete_video_upload(
+
+    result = complete_video_upload(
         db,
         user,
         video_id,
     )
+    background_tasks.add_task(
+        process_video,
+        str(video_id),
+    )
+
+    return result
 @router.get(
     "",
     response_model=VideoListResponse,
