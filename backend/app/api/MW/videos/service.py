@@ -747,3 +747,104 @@ def update_video_visibility(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not update video visibility.",
         ) from exc
+        
+def retry_failed_video(
+    db: Session,
+    user: dict,
+    video_id: UUID,
+) -> dict[str, str]:
+
+    user_id = _get_user_id(user)
+
+    try:
+        video = db.execute(
+            text("""
+                SELECT id, status
+                FROM public.videos
+                WHERE id = :video_id
+                  AND user_id = :user_id
+                FOR UPDATE
+            """),
+            {
+                "video_id": str(video_id),
+                "user_id": str(user_id),
+            },
+        ).mappings().first()
+
+        if not video:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Video not found.",
+            )
+
+        if video["status"] != "failed":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only failed videos can be retried.",
+            )
+
+        outbox = db.execute(
+            text("""
+                UPDATE private.video_processing_outbox
+                SET
+                    attempts = 0,
+                    processed_at = NULL,
+                    payload =
+                        COALESCE(payload, '{}'::jsonb)
+                        - 'last_error'
+                        - 'failed_at'
+                        - 'last_attempt_at'
+                WHERE video_id = :video_id
+                  AND event_type = 'video.uploaded'
+                RETURNING id
+            """),
+            {
+                "video_id": str(video_id),
+            },
+        ).first()
+
+        if not outbox:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Processing event not found. Cannot retry this video.",
+            )
+
+        db.execute(
+            text("""
+                UPDATE public.videos
+                SET
+                    status = 'uploaded',
+                    updated_at = NOW()
+                WHERE id = :video_id
+                  AND user_id = :user_id
+                  AND status = 'failed'
+            """),
+            {
+                "video_id": str(video_id),
+                "user_id": str(user_id),
+            },
+        )
+
+        db.commit()
+
+        return {
+            "video_id": str(video_id),
+            "status": "uploaded",
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not retry failed video: %s",
+            video_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retry video processing.",
+        ) from exc

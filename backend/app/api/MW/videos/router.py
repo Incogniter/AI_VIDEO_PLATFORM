@@ -8,7 +8,7 @@ from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
     get_user_videos,
-    cancel_video_upload,update_video_visibility
+    cancel_video_upload,update_video_visibility,retry_failed_video,
 )
 from fastapi import BackgroundTasks
 from app.api.MW.videos.processing import process_video
@@ -80,6 +80,10 @@ class VideoVisibilityUpdateBody(BaseModel):
 class VideoVisibilityUpdateResponse(BaseModel):
     video_id: UUID
     visibility: Literal["public", "private"]    
+class VideoRetryResponse(BaseModel):
+    video_id: UUID
+    status: Literal["uploaded"]
+    
 
 @router.post(
     "/upload/initiate",
@@ -186,3 +190,27 @@ def update_video_visibility_endpoint(
         video_id=video_id,
         visibility=body.visibility,
     )
+    
+@router.post(
+    "/{video_id}/retry",
+    response_model=VideoRetryResponse,
+)
+def retry_video_processing_endpoint(
+    video_id: UUID,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+
+    result = retry_failed_video(
+        db=db,
+        user=user,
+        video_id=video_id,
+    )
+
+    background_tasks.add_task(
+        process_video,
+        str(video_id),
+    )
+
+    return result
