@@ -41,9 +41,20 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
     if (axios.isAxiosError(error)) {
-      return Promise.reject(new ApiError(USER_FACING_ERRORS.apiRequest, error.response?.status))
+      const detail = error.response?.data?.detail;
+
+      return Promise.reject(
+        new ApiError(
+          typeof detail === "string"
+            ? detail
+            : error.code === "ECONNABORTED"
+              ? "The request timed out. Please try again."
+              : USER_FACING_ERRORS.apiRequest,
+          error.response?.status,
+        ),
+      );
     }
 
-    return Promise.reject(new ApiError(USER_FACING_ERRORS.apiRequest))
+    return Promise.reject(new ApiError(USER_FACING_ERRORS.apiRequest));
   },
-)
+);
