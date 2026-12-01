@@ -8,6 +8,7 @@ from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
     get_user_videos,
+    cancel_video_upload
 )
 from app.db.session import get_db
 from datetime import datetime
@@ -60,12 +61,15 @@ class VideoListResponse(BaseModel):
     total: int
     limit: int
     offset: int
-
+class VideoUploadCancelResponse(BaseModel):
+    video_id: UUID
+    status: Literal["cancelled"]
 @router.post(
     "/upload/initiate",
     response_model=VideoUploadInitiateResponse,
     status_code=status.HTTP_201_CREATED,
 )
+
 def start_video_upload(
     body: VideoUploadInitiateBody,
     db: Session = Depends(get_db),
@@ -108,4 +112,19 @@ def list_my_videos(
         user=user,
         limit=limit,
         offset=offset,
+    )
+@router.delete(
+    "/{video_id}/upload",
+    response_model=VideoUploadCancelResponse,
+)
+def cancel_video_upload_endpoint(
+    video_id: UUID,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+
+    return cancel_video_upload(
+        db=db,
+        user=user,
+        video_id=video_id,
     )

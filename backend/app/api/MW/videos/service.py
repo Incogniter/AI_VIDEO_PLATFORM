@@ -2,7 +2,8 @@ import json
 import logging
 from pathlib import PurePath
 from uuid import UUID, uuid4
-
+from urllib.parse import quote
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -326,7 +327,161 @@ def complete_video_upload(
         "video_id": str(video_id),
         "status": "uploaded",
     }
+def cancel_video_upload(
+    db: Session,
+    user: dict,
+    video_id: UUID,
+) -> dict[str, str]:
 
+    user_id = _get_user_id(user)
+    settings = get_settings()
+
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Video upload cleanup is not configured.",
+        )
+
+    try:
+        # 1. Retrieve and lock the upload record.
+        video = db.execute(
+            text("""
+                SELECT id, storage_path, status
+                FROM public.videos
+                WHERE id = :id
+                  AND user_id = :user_id
+                FOR UPDATE
+            """),
+            {
+                "id": str(video_id),
+                "user_id": str(user_id),
+            },
+        ).mappings().first()
+
+        if not video:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Video upload not found.",
+            )
+
+        # 2. Only allow cancellation while uploading.
+        if video["status"] != "uploading":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only an in-progress upload can be cancelled.",
+            )
+
+        # 3. Validate that the object belongs to this user and video.
+        expected_prefix = f"videos/{user_id}/{video_id}/"
+        storage_path = video["storage_path"]
+
+        if not storage_path.startswith(expected_prefix):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Invalid video storage path.",
+            )
+
+        # 4. Delete the object through Supabase Storage API.
+        admin_key = settings.SUPABASE_SERVICE_ROLE_KEY
+
+        headers = {
+            "apikey": admin_key,
+        }
+
+        # Legacy service_role keys are JWTs.
+        # New sb_secret_ keys are not JWTs.
+        if not admin_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {admin_key}"
+
+        bucket = quote(VIDEO_STORAGE_BUCKET, safe="")
+        object_path = quote(storage_path, safe="/")
+
+        storage_url = (
+            f"{settings.SUPABASE_URL}/storage/v1/object/"
+            f"{bucket}/{object_path}"
+        )
+
+        try:
+            response = httpx.delete(
+                storage_url,
+                headers=headers,
+                timeout=15.0,
+            )
+        except httpx.RequestError as exc:
+            db.rollback()
+
+            logger.exception(
+                "Storage deletion failed for video_id=%s",
+                video_id,
+            )
+
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not remove the uploaded video. Please retry.",
+            ) from exc
+
+        # A missing object is already in the desired state.
+        if response.status_code not in (200, 204, 404):
+            logger.error(
+                "Storage deletion failed: status=%s body=%s",
+                response.status_code,
+                response.text[:500],
+            )
+
+            db.rollback()
+
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not remove the uploaded video. Please retry.",
+            )
+
+        # 5. Delete the database record only after Storage cleanup succeeds.
+        result = db.execute(
+            text("""
+                DELETE FROM public.videos
+                WHERE id = :id
+                  AND user_id = :user_id
+                  AND status = 'uploading'
+            """),
+            {
+                "id": str(video_id),
+                "user_id": str(user_id),
+            },
+        )
+
+        if result.rowcount != 1:
+            db.rollback()
+
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The upload state changed during cancellation.",
+            )
+
+        db.commit()
+
+        return {
+            "video_id": str(video_id),
+            "status": "cancelled",
+        }
+
+    except HTTPException:
+        if db.in_transaction():
+            db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not cancel video upload video_id=%s",
+            video_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not cancel this video upload.",
+        ) from exc
+        
 def get_user_videos(
     db: Session,
     user: dict,
