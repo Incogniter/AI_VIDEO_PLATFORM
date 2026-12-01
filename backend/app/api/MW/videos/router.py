@@ -14,7 +14,7 @@ from fastapi import BackgroundTasks
 from app.api.MW.videos.processing import process_video
 from app.db.session import get_db
 from datetime import datetime
-from app.api.MW.videos.cleanup import delete_failed_video
+from app.api.MW.videos.cleanup import delete_video
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
 
@@ -69,6 +69,10 @@ class VideoListResponse(BaseModel):
 class VideoUploadCancelResponse(BaseModel):
     video_id: UUID
     status: Literal["cancelled"]
+    
+class VideoDeleteResponse(BaseModel):
+    video_id: UUID
+    status: Literal["deleted"]
 @router.post(
     "/upload/initiate",
     response_model=VideoUploadInitiateResponse,
@@ -141,14 +145,17 @@ def cancel_video_upload_endpoint(
         user=user,
         video_id=video_id,
     )
-@router.delete("/{video_id}")
-def delete_failed_video_endpoint(
+@router.delete(
+    "/{video_id}",
+    response_model=VideoDeleteResponse,
+)
+def delete_video_endpoint(
     video_id: UUID,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
 
-    return delete_failed_video(
+    return delete_video(
         db=db,
         user=user,
         video_id=video_id,

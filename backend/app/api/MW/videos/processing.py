@@ -2,15 +2,11 @@ import logging
 import subprocess
 import tempfile
 import time
-
 from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
-
 import httpx
-
 from sqlalchemy import text
-
 from app.api.MW.videos.cleanup import (
     cleanup_processing_artifacts,
 )
