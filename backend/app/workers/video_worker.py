@@ -2,15 +2,13 @@ import logging
 import os
 import signal
 import socket
+import threading
 import time
-from datetime import datetime
+
 from uuid import uuid4
 
 from sqlalchemy import text
 
-from app.api.MW.videos.cleanup import (
-    cleanup_processing_artifacts,
-)
 from app.api.MW.videos.processing import process_video
 from app.db.session import SessionLocal
 
@@ -18,9 +16,12 @@ from app.db.session import SessionLocal
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 2
+
 LEASE_TIMEOUT_MINUTES = 15
+HEARTBEAT_INTERVAL_SECONDS = 30
 
 MAX_PROCESSING_ATTEMPTS = 3
+
 RETRY_DELAYS_SECONDS = {
     1: 5,
     2: 15,
@@ -32,6 +33,10 @@ WORKER_ID = (
 
 RUNNING = True
 
+
+# --------------------------------------------------
+# SHUTDOWN
+# --------------------------------------------------
 
 def stop_worker(signum, frame):
     global RUNNING
@@ -48,79 +53,201 @@ signal.signal(signal.SIGTERM, stop_worker)
 signal.signal(signal.SIGINT, stop_worker)
 
 
+# --------------------------------------------------
+# HEARTBEAT
+# --------------------------------------------------
+
+def heartbeat_loop(
+    outbox_id: str,
+    stop_event: threading.Event,
+    lease_lost: threading.Event,
+):
+    """
+    Renew the job lease while video processing runs.
+
+    Uses a separate database session because the
+    processing thread may already be using its own.
+    """
+
+    while not stop_event.wait(
+        HEARTBEAT_INTERVAL_SECONDS
+    ):
+        try:
+            with SessionLocal() as db:
+
+                result = db.execute(
+                    text("""
+                        UPDATE private.video_processing_outbox
+                        SET locked_at = NOW()
+                        WHERE id = :outbox_id
+                          AND locked_by = :worker_id
+                          AND processed_at IS NULL
+                    """),
+                    {
+                        "outbox_id": outbox_id,
+                        "worker_id": WORKER_ID,
+                    },
+                )
+
+                db.commit()
+
+                if result.rowcount != 1:
+                    logger.error(
+                        "Worker lost lease for job %s",
+                        outbox_id,
+                    )
+
+                    lease_lost.set()
+                    return
+
+                logger.debug(
+                    "Heartbeat renewed for job %s",
+                    outbox_id,
+                )
+
+        except Exception:
+            logger.exception(
+                "Heartbeat failed for job %s",
+                outbox_id,
+            )
+
+
+# --------------------------------------------------
+# OWNERSHIP VALIDATION
+# --------------------------------------------------
+
+def lock_owned_job(db, job: dict):
+    """
+    Lock the outbox row and verify that this worker
+    still owns the job.
+
+    Must be called inside a transaction.
+    """
+
+    result = db.execute(
+        text("""
+            SELECT
+                id,
+                video_id,
+                attempts,
+                locked_by,
+                processed_at
+            FROM private.video_processing_outbox
+            WHERE id = :outbox_id
+            FOR UPDATE
+        """),
+        {
+            "outbox_id": job["outbox_id"],
+        },
+    ).mappings().first()
+
+    if not result:
+        raise RuntimeError(
+            "Outbox job no longer exists."
+        )
+
+    if result["locked_by"] != WORKER_ID:
+        raise RuntimeError(
+            "Worker no longer owns this job."
+        )
+
+    if result["processed_at"] is not None:
+        raise RuntimeError(
+            "Job has already been processed."
+        )
+
+    return result
+
+
+# --------------------------------------------------
+# RECOVER EXHAUSTED JOBS
+# --------------------------------------------------
+
 def recover_exhausted_jobs() -> None:
     """
-    A worker may crash during its third attempt.
-
-    Once its lease expires, mark that video failed
-    rather than allowing a fourth attempt.
+    Recover jobs whose final processing attempt
+    crashed and whose lease has expired.
     """
 
     with SessionLocal() as db:
         try:
-            db.execute(
+            jobs = db.execute(
                 text("""
-                    UPDATE public.videos AS v
-                    SET
-                        status = 'failed',
-                        updated_at = NOW()
+                    SELECT
+                        o.id AS outbox_id,
+                        o.video_id
                     FROM private.video_processing_outbox AS o
-                    WHERE o.video_id = v.id
-                      AND o.event_type = 'video.uploaded'
+                    WHERE o.event_type = 'video.uploaded'
                       AND o.processed_at IS NULL
                       AND o.attempts >= :max_attempts
                       AND o.locked_at <
                           NOW() - make_interval(
                               mins => :lease_minutes
                           )
-                      AND v.status = 'processing'
+                    ORDER BY o.created_at
+                    FOR UPDATE OF o SKIP LOCKED
                 """),
                 {
                     "max_attempts": MAX_PROCESSING_ATTEMPTS,
                     "lease_minutes": LEASE_TIMEOUT_MINUTES,
                 },
-            )
+            ).mappings().all()
 
-            db.execute(
-                text("""
-                    UPDATE private.video_processing_outbox
-                    SET
-                        processed_at = NOW(),
-                        last_error = COALESCE(
-                            last_error,
-                            'Worker lease expired after maximum attempts.'
-                        ),
-                        locked_at = NULL,
-                        locked_by = NULL
-                    WHERE processed_at IS NULL
-                      AND attempts >= :max_attempts
-                      AND locked_at <
-                          NOW() - make_interval(
-                              mins => :lease_minutes
-                          )
-                """),
-                {
-                    "max_attempts": MAX_PROCESSING_ATTEMPTS,
-                    "lease_minutes": LEASE_TIMEOUT_MINUTES,
-                },
-            )
+            for job in jobs:
+
+                db.execute(
+                    text("""
+                        UPDATE public.videos
+                        SET
+                            status = 'failed',
+                            updated_at = NOW()
+                        WHERE id = :video_id
+                          AND status = 'processing'
+                    """),
+                    {
+                        "video_id": str(job["video_id"]),
+                    },
+                )
+
+                db.execute(
+                    text("""
+                        UPDATE private.video_processing_outbox
+                        SET
+                            processed_at = NOW(),
+                            last_error = COALESCE(
+                                last_error,
+                                'Worker lease expired after maximum attempts.'
+                            ),
+                            locked_at = NULL,
+                            locked_by = NULL
+                        WHERE id = :outbox_id
+                          AND processed_at IS NULL
+                    """),
+                    {
+                        "outbox_id": str(job["outbox_id"]),
+                    },
+                )
+
+                logger.error(
+                    "Recovered exhausted job: %s",
+                    job["video_id"],
+                )
 
             db.commit()
 
         except Exception:
             db.rollback()
+
             logger.exception(
-                "Could not recover exhausted video jobs."
+                "Could not recover exhausted jobs."
             )
 
 
-def claim_next_job() -> dict | None:
-    """
-    Claim one eligible outbox event.
+# --------------------------------------------------
+# CLAIM NEXT JOB
+# --------------------------------------------------
 
-    Row locking prevents multiple workers from
-    claiming the same event concurrently.
-    """
+def claim_next_job() -> dict | None:
 
     with SessionLocal() as db:
         try:
@@ -144,10 +271,13 @@ def claim_next_job() -> dict | None:
                                   mins => :lease_minutes
                               )
                       )
-                      AND v.status IN ('uploaded', 'processing')
+                      AND v.status IN (
+                          'uploaded',
+                          'processing'
+                      )
                     ORDER BY o.available_at, o.created_at
-                    FOR UPDATE OF o SKIP LOCKED
                     LIMIT 1
+                    FOR UPDATE OF o SKIP LOCKED
                 """),
                 {
                     "max_attempts": MAX_PROCESSING_ATTEMPTS,
@@ -191,7 +321,10 @@ def claim_next_job() -> dict | None:
                         status = 'processing',
                         updated_at = NOW()
                     WHERE id = :video_id
-                      AND status IN ('uploaded', 'processing')
+                      AND status IN (
+                          'uploaded',
+                          'processing'
+                      )
                     RETURNING
                         id,
                         user_id,
@@ -218,9 +351,17 @@ def claim_next_job() -> dict | None:
 
         except Exception:
             db.rollback()
-            logger.exception("Could not claim video job.")
+
+            logger.exception(
+                "Could not claim video job."
+            )
+
             raise
 
+
+# --------------------------------------------------
+# COMPLETE JOB
+# --------------------------------------------------
 
 def complete_job(
     job: dict,
@@ -230,32 +371,30 @@ def complete_job(
 
     with SessionLocal() as db:
         try:
+            # Lock and verify ownership first.
+            lock_owned_job(db, job)
+
             result = db.execute(
                 text("""
-                    UPDATE public.videos AS v
+                    UPDATE public.videos
                     SET
                         thumbnail_path = :thumbnail_path,
                         duration_seconds = :duration,
                         status = 'ready',
                         updated_at = NOW()
-                    FROM private.video_processing_outbox AS o
-                    WHERE o.id = :outbox_id
-                      AND o.video_id = v.id
-                      AND o.locked_by = :worker_id
-                      AND o.processed_at IS NULL
-                      AND v.status = 'processing'
+                    WHERE id = :video_id
+                      AND status = 'processing'
                 """),
                 {
                     "thumbnail_path": thumbnail_path,
                     "duration": duration,
-                    "outbox_id": job["outbox_id"],
-                    "worker_id": WORKER_ID,
+                    "video_id": job["video_id"],
                 },
             )
 
             if result.rowcount != 1:
                 raise RuntimeError(
-                    "Job lease was lost before completion."
+                    "Could not update video status to ready."
                 )
 
             result = db.execute(
@@ -293,6 +432,10 @@ def complete_job(
             raise
 
 
+# --------------------------------------------------
+# FAIL JOB
+# --------------------------------------------------
+
 def fail_job(
     job: dict,
     error: Exception,
@@ -301,26 +444,18 @@ def fail_job(
     attempt = job["attempt"]
     video_id = job["video_id"]
 
-    thumbnail_path = (
-        f"videos/{job['user_id']}/{video_id}/thumbnail.jpg"
-    )
-
-    try:
-        cleanup_processing_artifacts(thumbnail_path)
-    except Exception:
-        logger.exception(
-            "Thumbnail cleanup failed: %s",
-            video_id,
-        )
-
     error_message = str(error)[:2000]
 
     with SessionLocal() as db:
         try:
+            # Never modify a job after losing ownership.
+            lock_owned_job(db, job)
+
             if attempt < MAX_PROCESSING_ATTEMPTS:
+
                 delay = RETRY_DELAYS_SECONDS[attempt]
 
-                db.execute(
+                result = db.execute(
                     text("""
                         UPDATE public.videos
                         SET
@@ -329,10 +464,17 @@ def fail_job(
                         WHERE id = :video_id
                           AND status = 'processing'
                     """),
-                    {"video_id": video_id},
+                    {
+                        "video_id": video_id,
+                    },
                 )
 
-                db.execute(
+                if result.rowcount != 1:
+                    raise RuntimeError(
+                        "Could not reset video for retry."
+                    )
+
+                result = db.execute(
                     text("""
                         UPDATE private.video_processing_outbox
                         SET
@@ -361,6 +503,11 @@ def fail_job(
                     },
                 )
 
+                if result.rowcount != 1:
+                    raise RuntimeError(
+                        "Could not schedule processing retry."
+                    )
+
                 logger.warning(
                     "Video %s failed on attempt %s. "
                     "Retry scheduled in %s seconds.",
@@ -370,7 +517,8 @@ def fail_job(
                 )
 
             else:
-                db.execute(
+
+                result = db.execute(
                     text("""
                         UPDATE public.videos
                         SET
@@ -379,10 +527,17 @@ def fail_job(
                         WHERE id = :video_id
                           AND status = 'processing'
                     """),
-                    {"video_id": video_id},
+                    {
+                        "video_id": video_id,
+                    },
                 )
 
-                db.execute(
+                if result.rowcount != 1:
+                    raise RuntimeError(
+                        "Could not mark video as failed."
+                    )
+
+                result = db.execute(
                     text("""
                         UPDATE private.video_processing_outbox
                         SET
@@ -407,6 +562,11 @@ def fail_job(
                     },
                 )
 
+                if result.rowcount != 1:
+                    raise RuntimeError(
+                        "Could not mark outbox event as failed."
+                    )
+
                 logger.error(
                     "Video permanently failed: %s",
                     video_id,
@@ -416,14 +576,21 @@ def fail_job(
 
         except Exception:
             db.rollback()
+
             logger.exception(
                 "Could not record processing failure: %s",
                 video_id,
             )
+
             raise
 
 
+# --------------------------------------------------
+# PROCESS JOB
+# --------------------------------------------------
+
 def process_job(job: dict) -> None:
+
     logger.info(
         "Processing video=%s attempt=%s worker=%s",
         job["video_id"],
@@ -431,8 +598,28 @@ def process_job(job: dict) -> None:
         WORKER_ID,
     )
 
+    stop_event = threading.Event()
+    lease_lost = threading.Event()
+
+    heartbeat = threading.Thread(
+        target=heartbeat_loop,
+        args=(
+            job["outbox_id"],
+            stop_event,
+            lease_lost,
+        ),
+        daemon=True,
+    )
+
+    heartbeat.start()
+
     try:
         thumbnail_path, duration = process_video(job)
+
+        if lease_lost.is_set():
+            raise RuntimeError(
+                "Worker lost its processing lease."
+            )
 
         complete_job(
             job,
@@ -441,21 +628,40 @@ def process_job(job: dict) -> None:
         )
 
     except Exception as exc:
+
         logger.exception(
             "Processing failed for video=%s",
             job["video_id"],
         )
 
-        fail_job(job, exc)
+        try:
+            if not lease_lost.is_set():
+                fail_job(job, exc)
 
+        except Exception:
+            logger.exception(
+                "Could not handle failed job: %s",
+                job["video_id"],
+            )
+
+    finally:
+        stop_event.set()
+        heartbeat.join(timeout=5)
+
+
+# --------------------------------------------------
+# WORKER LOOP
+# --------------------------------------------------
 
 def run_worker() -> None:
+
     logger.info(
         "Video worker started: %s",
         WORKER_ID,
     )
 
     while RUNNING:
+
         try:
             recover_exhausted_jobs()
 
@@ -466,14 +672,23 @@ def run_worker() -> None:
                 continue
 
         except Exception:
-            logger.exception("Worker loop error.")
+            logger.exception(
+                "Worker loop error."
+            )
 
         time.sleep(POLL_INTERVAL_SECONDS)
 
-    logger.info("Video worker stopped.")
+    logger.info(
+        "Video worker stopped."
+    )
 
+
+# --------------------------------------------------
+# ENTRY POINT
+# --------------------------------------------------
 
 if __name__ == "__main__":
+
     logging.basicConfig(
         level=logging.INFO,
         format=(
