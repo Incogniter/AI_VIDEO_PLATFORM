@@ -326,3 +326,90 @@ def complete_video_upload(
         "video_id": str(video_id),
         "status": "uploaded",
     }
+
+def get_user_videos(
+    db: Session,
+    user: dict,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, object]:
+
+    user_id = _get_user_id(user)
+
+    try:
+        total = db.execute(
+            text("""
+                SELECT COUNT(*)
+                FROM public.videos
+                WHERE user_id = :user_id
+            """),
+            {"user_id": str(user_id)},
+        ).scalar_one()
+
+        rows = db.execute(
+            text("""
+                SELECT
+                    id,
+                    title,
+                    description,
+                    original_filename,
+                    mime_type,
+                    size_bytes,
+                    duration_seconds,
+                    visibility,
+                    status,
+                    created_at,
+                    updated_at
+                FROM public.videos
+                WHERE user_id = :user_id
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+                OFFSET :offset
+            """),
+            {
+                "user_id": str(user_id),
+                "limit": limit,
+                "offset": offset,
+            },
+        ).mappings().all()
+
+        items = [
+            {
+                "video_id": str(row["id"]),
+                "title": row["title"],
+                "description": row["description"] or "",
+                "original_filename": row["original_filename"],
+                "mime_type": row["mime_type"],
+                "size_bytes": row["size_bytes"],
+                "duration_seconds": (
+                    float(row["duration_seconds"])
+                    if row["duration_seconds"] is not None
+                    else None
+                ),
+                "visibility": row["visibility"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]
+
+        return {
+            "items": items,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not fetch videos for user_id=%s",
+            user_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retrieve your videos.",
+        ) from exc
