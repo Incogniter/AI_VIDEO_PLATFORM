@@ -8,13 +8,11 @@ from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
     get_user_videos,
-    cancel_video_upload
+    cancel_video_upload,update_video_visibility,retry_failed_video,
 )
-from fastapi import BackgroundTasks
-from app.api.MW.videos.processing import process_video
 from app.db.session import get_db
 from datetime import datetime
-from app.api.MW.videos.cleanup import delete_failed_video
+from app.api.MW.videos.cleanup import delete_video
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
 
@@ -69,6 +67,22 @@ class VideoListResponse(BaseModel):
 class VideoUploadCancelResponse(BaseModel):
     video_id: UUID
     status: Literal["cancelled"]
+    
+class VideoDeleteResponse(BaseModel):
+    video_id: UUID
+    status: Literal["deleted"]
+    
+class VideoVisibilityUpdateBody(BaseModel):
+    visibility: Literal["public", "private"]
+
+class VideoVisibilityUpdateResponse(BaseModel):
+    video_id: UUID
+    visibility: Literal["public", "private"]    
+class VideoRetryResponse(BaseModel):
+    video_id: UUID
+    status: Literal["uploaded"]
+    
+
 @router.post(
     "/upload/initiate",
     response_model=VideoUploadInitiateResponse,
@@ -93,22 +107,15 @@ def start_video_upload(
 )
 def confirm_video_upload(
     video_id: UUID,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
 
-    result = complete_video_upload(
+    return complete_video_upload(
         db,
         user,
         video_id,
     )
-    background_tasks.add_task(
-        process_video,
-        str(video_id),
-    )
-
-    return result
 @router.get(
     "",
     response_model=VideoListResponse,
@@ -141,14 +148,51 @@ def cancel_video_upload_endpoint(
         user=user,
         video_id=video_id,
     )
-@router.delete("/{video_id}")
-def delete_failed_video_endpoint(
+@router.delete(
+    "/{video_id}",
+    response_model=VideoDeleteResponse,
+)
+def delete_video_endpoint(
     video_id: UUID,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
 
-    return delete_failed_video(
+    return delete_video(
+        db=db,
+        user=user,
+        video_id=video_id,
+    )
+
+@router.patch(
+    "/{video_id}/visibility",
+    response_model=VideoVisibilityUpdateResponse,
+)
+def update_video_visibility_endpoint(
+    video_id: UUID,
+    body: VideoVisibilityUpdateBody,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+
+    return update_video_visibility(
+        db=db,
+        user=user,
+        video_id=video_id,
+        visibility=body.visibility,
+    )
+    
+@router.post(
+    "/{video_id}/retry",
+    response_model=VideoRetryResponse,
+)
+def retry_video_processing_endpoint(
+    video_id: UUID,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+
+    return retry_failed_video(
         db=db,
         user=user,
         video_id=video_id,

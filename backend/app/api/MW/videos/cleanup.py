@@ -90,16 +90,15 @@ def cleanup_processing_artifacts(
 
     delete_storage_objects([thumbnail_path])
 
-
-def delete_failed_video(
+def delete_video(
     db: Session,
     user: dict,
     video_id: UUID,
 ) -> dict[str, str]:
     """
-    Delete a failed video's Storage objects and database record.
+    Delete a ready or failed video's Storage objects and database record.
 
-    Only the authenticated owner can delete their failed video.
+    Only the authenticated owner can delete their video.
     """
 
     try:
@@ -138,17 +137,20 @@ def delete_failed_video(
                 detail="Video not found.",
             )
 
-        # 2. Only failed videos can be deleted here.
-        if video["status"] != "failed":
+        # 2. Only ready and failed videos can be deleted.
+        # Uploading uses the cancellation endpoint.
+        # Uploaded/processing videos may be handled by the worker.
+        if video["status"] not in ("ready", "failed"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Only failed videos can be cleaned up.",
+                detail=(
+                    "Only ready or failed videos can be deleted. "
+                    "Cancel an active upload using the upload cancellation action."
+                ),
             )
 
         # 3. Validate Storage paths.
-        expected_prefix = (
-            f"videos/{user_id}/{video_id}/"
-        )
+        expected_prefix = f"videos/{user_id}/{video_id}/"
 
         storage_paths = [
             video["storage_path"],
@@ -162,18 +164,17 @@ def delete_failed_video(
                     detail="Invalid video Storage path.",
                 )
 
-        # 4. Delete Storage objects first.
+        # 4. Delete original video and thumbnail from Storage.
         delete_storage_objects(storage_paths)
 
-        # 5. Delete the database record.
-        # The processing outbox record is deleted automatically
-        # through its ON DELETE CASCADE foreign key.
+        # 5. Delete database record.
+        # Outbox record is removed through ON DELETE CASCADE.
         result = db.execute(
             text("""
                 DELETE FROM public.videos
                 WHERE id = :video_id
                   AND user_id = :user_id
-                  AND status = 'failed'
+                  AND status IN ('ready', 'failed')
             """),
             {
                 "video_id": str(video_id),
@@ -184,13 +185,13 @@ def delete_failed_video(
         if result.rowcount != 1:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Video state changed during cleanup.",
+                detail="Video state changed during deletion.",
             )
 
         db.commit()
 
         logger.info(
-            "Failed video cleaned up successfully: %s",
+            "Video deleted successfully: %s",
             video_id,
         )
 
@@ -207,11 +208,11 @@ def delete_failed_video(
         db.rollback()
 
         logger.exception(
-            "Video cleanup failed: video_id=%s",
+            "Video deletion failed: video_id=%s",
             video_id,
         )
 
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Could not clean up this video. Please retry.",
+            detail="Could not delete this video. Please retry.",
         ) from exc
