@@ -70,7 +70,9 @@ export async function getMyRecentlyPublishedVideo(): Promise<VideoListResponse> 
 }
 
 export async function deleteVideo(videoId: string) {
-  const response = await apiClient.delete(API_ROUTES.videoDelete(videoId));
+  const response = await apiClient.delete(API_ROUTES.videoDelete(videoId), {
+    timeout: 45_000,
+  });
 
   return response.data;
 }
