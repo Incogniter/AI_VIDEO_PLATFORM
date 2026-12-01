@@ -6,11 +6,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import get_current_user
-from app.api.MW.videos.constants import SIGNED_UPLOAD_TTL_SECONDS
 from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
-    refresh_video_upload_token,
 )
 from app.db.session import get_db
 
@@ -30,9 +28,7 @@ class VideoUploadInitiateResponse(BaseModel):
     video_id: UUID
     bucket_name: str
     storage_path: str
-    upload_token: str
     mime_type: str
-    expires_in: int = SIGNED_UPLOAD_TTL_SECONDS
     chunk_size: int
 
 
@@ -51,22 +47,24 @@ def start_video_upload(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, object]:
-    return initiate_video_upload(db, user, body.model_dump())
+    return initiate_video_upload(
+        db,
+        user,
+        body.model_dump(),
+    )
 
 
-@router.post("/{video_id}/complete", response_model=VideoUploadCompleteResponse)
+@router.post(
+    "/{video_id}/complete",
+    response_model=VideoUploadCompleteResponse,
+)
 def confirm_video_upload(
     video_id: UUID,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
-    return complete_video_upload(db, user, video_id)
-
-
-@router.post("/{video_id}/upload-token", response_model=VideoUploadInitiateResponse)
-def renew_video_upload_token(
-    video_id: UUID,
-    db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
-) -> dict[str, object]:
-    return refresh_video_upload_token(db, user, video_id)
+    return complete_video_upload(
+        db,
+        user,
+        video_id,
+    )
