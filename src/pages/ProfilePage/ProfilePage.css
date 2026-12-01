@@ -112,3 +112,151 @@
 .profile-error {
   color: #ffaaa4;
 }
+
+.my-videos-section {
+  margin-top: 34px;
+}
+
+.my-videos-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 15px;
+}
+
+.my-videos-heading .eyebrow {
+  margin: 0 0 7px;
+}
+
+.my-videos-heading h2 {
+  margin: 0;
+  font: 700 19px Manrope, sans-serif;
+}
+
+.my-videos-heading > span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.my-videos-list {
+  display: grid;
+  gap: 10px;
+}
+
+.my-video-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid #292e2f;
+  border-radius: 11px;
+  background: #121416;
+}
+
+.my-video-icon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--lime);
+  background: #242c1c;
+}
+
+.my-video-details {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 5px;
+}
+
+.my-video-details strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-video-details span,
+.my-video-details small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.my-video-meta {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+}
+
+.video-status,
+.video-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+
+.video-status {
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #252a28;
+}
+
+.video-status.status-uploaded,
+.video-status.status-ready {
+  color: var(--lime);
+  background: #242c1c;
+}
+
+.video-status.status-failed {
+  color: #ffaaa4;
+}
+
+.video-visibility {
+  color: var(--muted);
+}
+
+.my-videos-state,
+.my-videos-empty {
+  min-height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 9px;
+  padding: 20px;
+  border: 1px dashed #343a38;
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.my-videos-empty svg {
+  color: var(--lime);
+}
+
+.my-videos-empty strong {
+  color: var(--text);
+}
+
+.my-videos-state.error {
+  color: #ffaaa4;
+}
+
+@media (max-width: 600px) {
+  .my-video-row {
+    gap: 9px;
+    padding: 11px;
+  }
+
+  .my-video-icon {
+    width: 36px;
+    height: 36px;
+  }
+}
