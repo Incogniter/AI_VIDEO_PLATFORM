@@ -7,16 +7,6 @@ import { formatRelativeAge } from "../../utils/formatRelativeAge";
 import VideoGridSkeleton from "../../components/VideoGridSkeleton/VideoGridSkeleton";
 import "./ExplorePage.css";
 
-function formatFileSize(bytes: number | null): string {
-  if (bytes == null) return "Size unavailable";
-
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function formatDuration(seconds?: number | null): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
     return "00:00:00";
