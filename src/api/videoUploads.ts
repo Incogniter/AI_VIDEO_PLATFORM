@@ -39,6 +39,7 @@ type UploadOptions = {
   onProgress: (percentage: number) => void;
   onSession: (session: VideoUploadSession) => void;
   onUploadCreated: (handle: TusUploadHandle) => void;
+  onSessionCleared: () => void;
 };
 
 async function initiateVideoUpload(
@@ -154,7 +155,8 @@ export async function uploadVideoDirectly({
   onProgress,
   onSession,
   onUploadCreated,
-}: UploadOptions)  {
+  onSessionCleared,
+}: UploadOptions) {
   if (!supabase) {
     throw new Error("Supabase authentication is not configured.");
   }
@@ -199,12 +201,19 @@ export async function uploadVideoDirectly({
   onSession(session);
 
   try {
-    await uploadWithTus(file, session, accessToken, onProgress, onUploadCreated);
+    await uploadWithTus(
+      file,
+      session,
+      accessToken,
+      onProgress,
+      onUploadCreated,
+    );
   } catch (uploadError) {
     console.error("[Upload] Upload failed:", uploadError);
 
     try {
       await cancelVideoUpload(session.video_id);
+      onSessionCleared();
       console.info("[Upload] Failed upload cleaned up");
     } catch (cleanupError) {
       console.error("[Upload] Cleanup failed:", cleanupError);
