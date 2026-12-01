@@ -120,11 +120,9 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
                 <div className="video-card-text">
                   <h3>{video.title}</h3>
 
-                  <p>{video.original_filename || "Original video"}</p>
+                  <p>{video.description || "No description provided"}</p>
 
                   <small>
-                    {formatFileSize(video.size_bytes)}
-                    {" · "}
                     {formatRelativeAge(video.created_at)}
                   </small>
                 </div>

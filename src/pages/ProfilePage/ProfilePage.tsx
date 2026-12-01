@@ -55,6 +55,8 @@ export default function ProfilePage() {
   const queryClient = useQueryClient();
 
   const [name, setName] = useState("");
+  const [initialName, setInitialName] = useState("");
+
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -62,10 +64,15 @@ export default function ProfilePage() {
   const [selectedVideo, setSelectedVideo] = useState<VideoSummary | null>(null);
 
   const [actionError, setActionError] = useState("");
+
   const videosQuery = useMyVideos();
+
   const fetchNextPage = videosQuery.fetchNextPage;
+
   const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
   const backendUser = useQuery({
     queryKey: ["auth", "me", user?.id],
     queryFn: getCurrentBackendUser,
@@ -73,6 +80,10 @@ export default function ProfilePage() {
     retry: false,
   });
 
+  // Check whether display name has changed
+  const hasNameChanged = name.trim() !== initialName.trim();
+
+  // Delete video
   const deleteMutation = useMutation({
     mutationFn: deleteVideo,
 
@@ -150,9 +161,15 @@ export default function ProfilePage() {
     },
   });
 
-  // Update profile name when user changes
+  // Initialize profile name
   useEffect(() => {
-    setName(getDisplayName(user));
+    const currentName = getDisplayName(user);
+
+    setName(currentName);
+    setInitialName(currentName);
+
+    setNotice("");
+    setError("");
   }, [user]);
 
   // Infinite scrolling using IntersectionObserver
@@ -201,14 +218,24 @@ export default function ProfilePage() {
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!name.trim()) return;
+    const trimmedName = name.trim();
+
+    // Prevent saving when nothing has changed
+    if (!trimmedName || !hasNameChanged || busy) {
+      return;
+    }
 
     setBusy(true);
     setNotice("");
     setError("");
 
     try {
-      await updateDisplayName(name);
+      await updateDisplayName(trimmedName);
+
+      // Update original name after successful save
+      setName(trimmedName);
+      setInitialName(trimmedName);
+
       setNotice("Your profile name has been updated.");
     } catch {
       setError(USER_FACING_ERRORS.profileUpdate);
@@ -382,7 +409,9 @@ export default function ProfilePage() {
                       <strong>{video.title}</strong>
 
                       <span>
-                        {video.original_filename}
+                        <strong>
+                          {video.description || "No description provided"}
+                        </strong>{" "}
                         {" · "}
                         {formatFileSize(video.size_bytes)}
                       </span>
@@ -504,7 +533,11 @@ export default function ProfilePage() {
 
             <input
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNotice("");
+                setError("");
+              }}
               required
               maxLength={80}
             />
@@ -526,9 +559,9 @@ export default function ProfilePage() {
             <Button
               type="submit"
               variant="contained"
-              disabled={!name.trim() || busy}
+              disabled={!hasNameChanged || !name.trim() || busy}
             >
-              {busy ? "Saving…" : "Save profile"}
+              {busy ? "Saving..." : "Save Profile"}
             </Button>
 
             <Button

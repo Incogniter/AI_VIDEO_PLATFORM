@@ -246,12 +246,10 @@ export default function DiscoverPage() {
                   <div className="video-card-text">
                     <h3>{video.title}</h3>
 
-                    <p>{video.original_filename || "Original video"}</p>
+                    <p>{video.description || "Original video"}</p>
 
                     <small>
-                      {formatFileSize(video.size_bytes)}
-                      {" · "}
-                      {formatRelativeAge(video.created_at)}
+e                      {formatRelativeAge(video.created_at)}
                     </small>
                   </div>
 
