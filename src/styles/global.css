@@ -401,3 +401,45 @@ a {
   text-align: left;
   font: inherit;
 }
+
+/* Video thumbnail */
+
+.video-thumbnail {
+  position: absolute;
+  inset: 0;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+
+  display: block;
+}
+
+/* Featured video thumbnail */
+
+.hero-art .video-thumbnail {
+  z-index: 0;
+}
+
+/* Keep overlays above the thumbnail */
+
+.hero-art-glow {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.hero-art .duration {
+  z-index: 2;
+}
+
+.video-cover .video-thumbnail {
+  z-index: 0;
+}
+
+/* Existing labels and duration remain visible */
+
+.video-cover .cover-label,
+.video-cover .duration {
+  z-index: 2;
+}
