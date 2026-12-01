@@ -10,6 +10,8 @@ from app.api.MW.videos.service import (
     get_user_videos,
     cancel_video_upload,update_video_visibility,retry_failed_video,
 )
+from fastapi import BackgroundTasks
+from app.api.MW.videos.processing import process_video
 from app.db.session import get_db
 from datetime import datetime
 from app.api.MW.videos.cleanup import delete_video
@@ -107,15 +109,22 @@ def start_video_upload(
 )
 def confirm_video_upload(
     video_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
 
-    return complete_video_upload(
+    result = complete_video_upload(
         db,
         user,
         video_id,
     )
+    background_tasks.add_task(
+        process_video,
+        str(video_id),
+    )
+
+    return result
 @router.get(
     "",
     response_model=VideoListResponse,
@@ -188,12 +197,20 @@ def update_video_visibility_endpoint(
 )
 def retry_video_processing_endpoint(
     video_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ) -> dict[str, str]:
 
-    return retry_failed_video(
+    result = retry_failed_video(
         db=db,
         user=user,
         video_id=video_id,
     )
+
+    background_tasks.add_task(
+        process_video,
+        str(video_id),
+    )
+
+    return result
