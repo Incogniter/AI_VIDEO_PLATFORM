@@ -1,15 +1,14 @@
 import logging
 import subprocess
 import tempfile
-
 from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
-
 import httpx
-
 from sqlalchemy import text
-
+from app.api.MW.videos.cleanup import (
+    cleanup_processing_artifacts,
+)
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 from app.core.config import get_settings
 from app.db.session import SessionLocal
@@ -18,8 +17,6 @@ from app.db.session import SessionLocal
 logger = logging.getLogger(__name__)
 
 PROCESSING_TIMEOUT_SECONDS = 180
-SIGNED_URL_EXPIRY_SECONDS = 14400
-
 
 def get_storage_headers() -> dict[str, str]:
     settings = get_settings()
@@ -151,7 +148,11 @@ def extract_thumbnail(
         timeout=PROCESSING_TIMEOUT_SECONDS,
     )
 
-    if result.returncode == 0 and thumbnail_file.exists():
+    if (
+        result.returncode == 0
+        and thumbnail_file.exists()
+        and thumbnail_file.stat().st_size > 0
+    ):
         return
 
     # Fallback: extract the first frame.
@@ -214,7 +215,7 @@ def process_video(video_id: str) -> None:
                     status = 'processing',
                     updated_at = NOW()
                 WHERE id = :video_id
-                  AND status = 'uploaded'
+                  AND status = 'processing'
                 RETURNING
                     id,
                     user_id,
@@ -284,7 +285,7 @@ def process_video(video_id: str) -> None:
                     duration,
                 )
 
-                if not thumbnail_file.exists():
+                if not thumbnail_file.exists() or thumbnail_file.stat().st_size == 0:
                     raise RuntimeError(
                         "Thumbnail extraction failed."
                     )
@@ -304,7 +305,7 @@ def process_video(video_id: str) -> None:
                         duration_seconds = :duration,
                         status = 'ready',
                         updated_at = NOW()
-                    WHERE id = :video_id
+                    WHERE id = :video_id AND status = 'processing'
                 """),
                 {
                     "thumbnail_path": thumbnail_path,
@@ -334,7 +335,7 @@ def process_video(video_id: str) -> None:
                 video_id,
             )
 
-        except Exception:
+        except Exception as exc:
 
             db.rollback()
 
@@ -343,13 +344,14 @@ def process_video(video_id: str) -> None:
                 video_id,
             )
 
+            # 1. Mark the video as failed.
             db.execute(
                 text("""
                     UPDATE public.videos
                     SET
                         status = 'failed',
                         updated_at = NOW()
-                    WHERE id = :video_id
+                    WHERE id = :video_id AND status = 'processing'
                       AND status = 'processing'
                 """),
                 {
@@ -357,4 +359,29 @@ def process_video(video_id: str) -> None:
                 },
             )
 
+            # 2. Mark the outbox event as processed/failed.
+            db.execute(
+                text("""
+                    UPDATE private.video_processing_outbox
+                    SET
+                        processed_at = NOW()
+                    WHERE video_id = :video_id
+                      AND event_type = 'video.uploaded'
+                      AND processed_at IS NULL
+                """),
+                {
+                    "video_id": str(parsed_video_id),
+                },
+            )
+
             db.commit()
+
+            # 3. Remove partial thumbnail artifacts.
+            try:
+                cleanup_processing_artifacts(thumbnail_path)
+
+            except Exception:
+                logger.exception(
+                    "Could not clean processing artifacts: %s",
+                    video_id,
+                )
