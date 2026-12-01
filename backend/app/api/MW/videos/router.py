@@ -1,17 +1,16 @@
 from typing import Literal
 from uuid import UUID
-
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
 from app.api.MW.auth.service import get_current_user
 from app.api.MW.videos.service import (
     complete_video_upload,
     initiate_video_upload,
+    get_user_videos,
 )
 from app.db.session import get_db
-
+from datetime import datetime
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
 
@@ -36,6 +35,31 @@ class VideoUploadCompleteResponse(BaseModel):
     video_id: UUID
     status: Literal["uploaded"]
 
+class VideoSummaryResponse(BaseModel):
+    video_id: UUID
+    title: str
+    description: str
+    original_filename: str | None
+    mime_type: str | None
+    size_bytes: int | None
+    duration_seconds: float | None
+    visibility: Literal["public", "private"]
+    status: Literal[
+        "uploading",
+        "uploaded",
+        "processing",
+        "ready",
+        "failed",
+    ]
+    created_at: datetime
+    updated_at: datetime
+
+
+class VideoListResponse(BaseModel):
+    items: list[VideoSummaryResponse]
+    total: int
+    limit: int
+    offset: int
 
 @router.post(
     "/upload/initiate",
@@ -67,4 +91,21 @@ def confirm_video_upload(
         db,
         user,
         video_id,
+    )
+@router.get(
+    "",
+    response_model=VideoListResponse,
+)
+def list_my_videos(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+) -> dict[str, object]:
+
+    return get_user_videos(
+        db=db,
+        user=user,
+        limit=limit,
+        offset=offset,
     )
