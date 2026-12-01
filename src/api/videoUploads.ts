@@ -38,6 +38,7 @@ type UploadOptions = {
   previousSession: VideoUploadSession | null;
   onProgress: (percentage: number) => void;
   onSession: (session: VideoUploadSession) => void;
+  onUploadCreated: (handle: TusUploadHandle) => void;
 };
 
 async function initiateVideoUpload(
@@ -50,7 +51,14 @@ async function initiateVideoUpload(
 
   return response.data;
 }
+export async function cancelVideoUpload(videoId: string) {
+  const response = await apiClient.delete<{
+    video_id: string;
+    status: "cancelled";
+  }>(API_ROUTES.videoUploadCancel(videoId));
 
+  return response.data;
+}
 async function completeVideoUpload(videoId: string) {
   const response = await apiClient.post<{
     video_id: string;
@@ -60,11 +68,16 @@ async function completeVideoUpload(videoId: string) {
   return response.data;
 }
 
+type TusUploadHandle = {
+  abort: () => Promise<void>;
+};
+
 async function uploadWithTus(
   file: File,
   session: VideoUploadSession,
   accessToken: string,
   onProgress: (percentage: number) => void,
+  onUploadCreated: (handle: TusUploadHandle) => void,
 ): Promise<void> {
   if (!SUPABASE_STORAGE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     throw new Error("Supabase Storage is not configured.");
@@ -93,9 +106,7 @@ async function uploadWithTus(
       },
 
       chunkSize: session.chunk_size || VIDEO_UPLOAD_CHUNK_BYTES,
-
       retryDelays: [...VIDEO_UPLOAD_RETRY_DELAYS_MS],
-
       removeFingerprintOnSuccess: true,
 
       fingerprint: async () =>
@@ -109,32 +120,30 @@ async function uploadWithTus(
       },
 
       onError: (error) => {
-        console.error("[TUS] Upload failed:", error);
         reject(error);
       },
 
       onSuccess: () => {
-        console.info("[TUS] Upload completed successfully");
         resolve();
+      },
+    });
+
+    onUploadCreated({
+      abort: async () => {
+        await upload.abort(true);
       },
     });
 
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
-        console.info("[TUS] Previous upload records:", previousUploads.length);
-
         if (previousUploads.length > 0) {
           upload.resumeFromPreviousUpload(previousUploads[0]);
         }
 
-        console.info("[TUS] Starting upload");
         upload.start();
       })
-      .catch((error) => {
-        console.error("[TUS] Could not initialize upload:", error);
-        reject(error);
-      });
+      .catch(reject);
   });
 }
 
@@ -144,7 +153,8 @@ export async function uploadVideoDirectly({
   previousSession,
   onProgress,
   onSession,
-}: UploadOptions) {
+  onUploadCreated,
+}: UploadOptions)  {
   if (!supabase) {
     throw new Error("Supabase authentication is not configured.");
   }
@@ -188,9 +198,21 @@ export async function uploadVideoDirectly({
 
   onSession(session);
 
-  await uploadWithTus(file, session, accessToken, onProgress);
+  try {
+    await uploadWithTus(file, session, accessToken, onProgress, onUploadCreated);
+  } catch (uploadError) {
+    console.error("[Upload] Upload failed:", uploadError);
+
+    try {
+      await cancelVideoUpload(session.video_id);
+      console.info("[Upload] Failed upload cleaned up");
+    } catch (cleanupError) {
+      console.error("[Upload] Cleanup failed:", cleanupError);
+    }
+
+    throw uploadError;
+  }
 
   console.info("[Upload] Verifying uploaded object");
-
   return completeVideoUpload(session.video_id);
 }

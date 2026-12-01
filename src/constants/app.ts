@@ -19,6 +19,7 @@ export const API_ROUTES = {
   deviceLoginRequests: '/auth/device-login-requests',
   videoUploadToken: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/upload-token`,
   videoUploadComplete: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/complete`,
+  videoUploadCancel: (videoId: string) => `/videos/${encodeURIComponent(videoId)}/upload`,
 } as const
 export const DEVICE_LOGIN = { channelPrefix: 'device-login:' } as const
 export const AUTH_CALLBACK_COPY = {

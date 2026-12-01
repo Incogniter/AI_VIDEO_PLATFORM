@@ -9,6 +9,7 @@ import {
 } from "@mui/material";
 import { FileVideo2, Upload, X } from "lucide-react";
 import {
+  cancelVideoUpload,
   uploadVideoDirectly,
   type VideoUploadSession,
   type VideoVisibility,
@@ -34,6 +35,11 @@ export default function UploadDialog({ open, onClose }: Props) {
   const [uploadSession, setUploadSession] = useState<VideoUploadSession | null>(
     null,
   );
+  const [uploadHandle, setUploadHandle] = useState<{
+    abort: () => Promise<void>;
+  } | null>(null);
+
+  const [isCancelling, setIsCancelling] = useState(false);
   const mutation = useMutation({
     mutationFn: uploadVideoDirectly,
     onSuccess: async () => {
@@ -68,20 +74,21 @@ export default function UploadDialog({ open, onClose }: Props) {
       return;
     }
     setFileError("");
-    mutation.mutate({
-      file,
-      metadata: {
-        title: title.trim(),
-        description: description.trim(),
-        filename: file.name,
-        mime_type: file.type,
-        size_bytes: file.size,
-        visibility,
-      },
-      previousSession: uploadSession,
-      onProgress: setUploadProgress,
-      onSession: setUploadSession,
-    });
+   mutation.mutate({
+     file,
+     metadata: {
+       title: title.trim(),
+       description: description.trim(),
+       filename: file.name,
+       mime_type: file.type,
+       size_bytes: file.size,
+       visibility,
+     },
+     previousSession: uploadSession,
+     onProgress: setUploadProgress,
+     onSession: setUploadSession,
+     onUploadCreated: setUploadHandle,
+   });
   }
 
   function selectFile(selectedFile?: File) {
@@ -108,6 +115,38 @@ export default function UploadDialog({ open, onClose }: Props) {
     }
   }
 
+  async function handleCancelUpload() {
+    if (isCancelling) return;
+
+    setIsCancelling(true);
+
+    try {
+      if (uploadHandle) {
+        await uploadHandle.abort();
+      }
+
+      if (uploadSession) {
+        await cancelVideoUpload(uploadSession.video_id);
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: ["my-videos"],
+      });
+
+      mutation.reset();
+      setFile(null);
+      setUploadSession(null);
+      setUploadHandle(null);
+      setUploadProgress(0);
+
+      onClose();
+    } catch (error) {
+      console.error("Video cancellation failed:", error);
+      setFileError("Could not cancel the upload completely. Please retry.");
+    } finally {
+      setIsCancelling(false);
+    }
+  }
   return (
     <Dialog
       open={open}
@@ -126,8 +165,9 @@ export default function UploadDialog({ open, onClose }: Props) {
           <button
             type="button"
             className="icon-button"
-            onClick={onClose}
-            aria-label="Close upload dialog"
+            onClick={handleCancelUpload}
+            disabled={isCancelling}
+            aria-label="Cancel upload"
           >
             <X size={19} />
           </button>
@@ -251,8 +291,14 @@ export default function UploadDialog({ open, onClose }: Props) {
           )}
         </DialogContent>
         <DialogActions className="upload-dialog-actions">
-          <Button onClick={onClose} color="inherit">
-            Cancel
+          <Button
+            onClick={
+              mutation.isPending || uploadSession ? handleCancelUpload : onClose
+            }
+            color="inherit"
+            disabled={isCancelling}
+          >
+            {isCancelling ? "Cancelling…" : "Cancel"}
           </Button>
           <Button
             type="submit"
