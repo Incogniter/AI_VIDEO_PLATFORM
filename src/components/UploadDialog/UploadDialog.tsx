@@ -9,63 +9,76 @@ import {
   LinearProgress,
 } from "@mui/material";
 import { FileVideo2, Upload, X } from "lucide-react";
+
 import {
   cancelVideoUpload,
   uploadVideoDirectly,
   type VideoUploadSession,
   type VideoVisibility,
 } from "../../api/videoUploads";
+
 import {
   UPLOAD_LIMITS,
   USER_FACING_ERRORS,
   VIDEO_UPLOAD_ACCEPT,
   VIDEO_UPLOAD_FORMATS_LABEL,
 } from "../../constants/app";
+
 import "./UploadDialog.css";
 
-type Props = { open: boolean; onClose: () => void };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+};
 
 export default function UploadDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient();
+
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<VideoVisibility>("private");
+
   const [uploadProgress, setUploadProgress] = useState(0);
+
   const [uploadSession, setUploadSession] = useState<VideoUploadSession | null>(
     null,
   );
+
   const [uploadHandle, setUploadHandle] = useState<{
     abort: () => Promise<void>;
   } | null>(null);
 
   const [isCancelling, setIsCancelling] = useState(false);
-const mutation = useMutation({
-  mutationFn: uploadVideoDirectly,
 
-  onSuccess: async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ["videos"],
-      }),
-    ]);
+  const mutation = useMutation({
+    mutationFn: uploadVideoDirectly,
 
-    setUploadSession(null);
-    setUploadHandle(null);
-    setUploadProgress(100);
+    onSuccess: async () => {
+      setUploadProgress(100);
 
-    onClose();
-  },
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["my-videos"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["videos"],
+        }),
+      ]);
 
-  onError: () => {
-    setUploadHandle(null);
-  },
-});
+      setUploadSession(null);
+      setUploadHandle(null);
 
+      onClose();
+    },
+
+    onError: () => {
+      setUploadHandle(null);
+    },
+  });
+
+  // Reset dialog when closed
   useEffect(() => {
     if (!open) {
       setFile(null);
@@ -77,13 +90,17 @@ const mutation = useMutation({
       setUploadSession(null);
       setUploadHandle(null);
       setIsCancelling(false);
+
       mutation.reset();
     }
   }, [open]);
 
+  // Start upload
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!file) return;
+
     if (file.size > UPLOAD_LIMITS.videoFileBytes) {
       setFileError(
         `Choose a video that is ${UPLOAD_LIMITS.videoFileMegabytes} MB or smaller.`,
@@ -91,9 +108,13 @@ const mutation = useMutation({
       setFile(null);
       return;
     }
+
     setFileError("");
+    setUploadProgress(0);
+
     mutation.mutate({
       file,
+
       metadata: {
         title: title.trim(),
         description: description.trim(),
@@ -102,10 +123,17 @@ const mutation = useMutation({
         size_bytes: file.size,
         visibility,
       },
+
       previousSession: uploadSession,
-      onProgress: setUploadProgress,
+
+      onProgress: (percentage) => {
+        setUploadProgress(percentage);
+      },
+
       onSession: setUploadSession,
+
       onUploadCreated: setUploadHandle,
+
       onSessionCleared: () => {
         setUploadSession(null);
         setUploadHandle(null);
@@ -114,18 +142,24 @@ const mutation = useMutation({
     });
   }
 
+  // Select video
   function selectFile(selectedFile?: File) {
     setFileError("");
+
     if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) {
       setFile(null);
       setUploadSession(null);
       setUploadProgress(0);
+
       setFileError(
         `This video is larger than the ${UPLOAD_LIMITS.videoFileMegabytes} MB upload limit.`,
       );
+
       return;
     }
+
     setFile(selectedFile ?? null);
+
     if (
       !selectedFile ||
       selectedFile.name !== file?.name ||
@@ -138,6 +172,7 @@ const mutation = useMutation({
     }
   }
 
+  // Cancel upload
   async function handleCancelUpload() {
     if (isCancelling) return;
 
@@ -153,10 +188,11 @@ const mutation = useMutation({
       }
 
       await queryClient.invalidateQueries({
-      queryKey: ["my-videos"]
+        queryKey: ["my-videos"],
       });
 
       mutation.reset();
+
       setFile(null);
       setUploadSession(null);
       setUploadHandle(null);
@@ -165,11 +201,13 @@ const mutation = useMutation({
       onClose();
     } catch (error) {
       console.error("Video cancellation failed:", error);
+
       setFileError("Could not cancel the upload completely. Please retry.");
     } finally {
       setIsCancelling(false);
     }
   }
+
   return (
     <Dialog
       className="upload-dialog"
@@ -187,11 +225,13 @@ const mutation = useMutation({
       maxWidth="sm"
     >
       <form onSubmit={submit}>
+        {/* Dialog header */}
         <DialogTitle className="upload-dialog-title" id="upload-title">
           <span>
             <span className="eyebrow">YOUR STUDIO</span>
             <strong>Upload a video</strong>
           </span>
+
           <button
             type="button"
             className="icon-button"
@@ -202,7 +242,9 @@ const mutation = useMutation({
             <X size={19} />
           </button>
         </DialogTitle>
+
         <DialogContent className="upload-dialog-content">
+          {/* File picker */}
           <label
             className={`file-picker${file ? " has-file" : ""}`}
             htmlFor="video-file"
@@ -215,17 +257,22 @@ const mutation = useMutation({
               disabled={mutation.isPending}
               onChange={(event) => {
                 const selectedFile = event.target.files?.[0];
+
                 selectFile(selectedFile);
+
                 if (
                   selectedFile &&
                   selectedFile.size > UPLOAD_LIMITS.videoFileBytes
-                )
+                ) {
                   event.target.value = "";
+                }
               }}
             />
+
             <span className="file-picker-icon">
               <FileVideo2 size={21} />
             </span>
+
             <strong
               className="file-picker-name"
               title={file?.name}
@@ -236,21 +283,26 @@ const mutation = useMutation({
               }
             >
               {file ? file.name : "Choose a video to upload"}
-            </strong>{" "}
+            </strong>
+
             <small>
               {file
                 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
                 : `${VIDEO_UPLOAD_FORMATS_LABEL} · up to ${UPLOAD_LIMITS.videoFileMegabytes} MB`}
             </small>
+
             <span className="file-picker-button">
-              <Upload size={15} /> Browse files
+              <Upload size={15} />
+              Browse files
             </span>
           </label>
 
+          {/* Video title */}
           <label className="form-field">
             <span>
               Video title <i>*</i>
             </span>
+
             <input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
@@ -259,15 +311,18 @@ const mutation = useMutation({
               disabled={Boolean(uploadSession)}
               placeholder="Give your video a clear title"
             />
+
             <small>
               {title.length}/{UPLOAD_LIMITS.title}
             </small>
           </label>
 
+          {/* Description */}
           <label className="form-field">
             <span>
               Description <i>*</i>
             </span>
+
             <textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
@@ -277,11 +332,13 @@ const mutation = useMutation({
               rows={4}
               placeholder="What should viewers know about this video?"
             />
+
             <small>
               {description.length}/{UPLOAD_LIMITS.description}
             </small>
           </label>
 
+          {/* Publishing visibility */}
           <label className="form-field">
             <span>Publishing</span>
 
@@ -293,7 +350,6 @@ const mutation = useMutation({
               disabled={Boolean(uploadSession) || mutation.isPending}
             >
               <option value="private">Save as Draft</option>
-
               <option value="public">Publish</option>
             </select>
 
@@ -303,21 +359,51 @@ const mutation = useMutation({
                 : "This video will become publicly available after processing."}
             </small>
           </label>
+
+          {/* File validation error */}
           {fileError && (
             <p className="upload-error" role="alert">
               {fileError}
             </p>
           )}
+
           <p className="upload-metadata-note">
             Videos can be up to {UPLOAD_LIMITS.videoFileMegabytes} MB. Upload
             date and duration are recorded during processing.
           </p>
+
+          {/* LIVE UPLOAD PROGRESS */}
+          {mutation.isPending && (
+            <div
+              className="upload-progress-panel"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="upload-progress-heading">
+                <strong>Uploading video</strong>
+
+                <span>{uploadProgress}%</span>
+              </div>
+
+              <LinearProgress
+                className="upload-progress-bar"
+                variant="determinate"
+                value={uploadProgress}
+              />
+
+              <small>Keep this window open until the upload finishes.</small>
+            </div>
+          )}
+
+          {/* Upload error */}
           {mutation.isError && (
             <p className="upload-error" role="alert">
               {USER_FACING_ERRORS.upload}
             </p>
           )}
         </DialogContent>
+
+        {/* Dialog actions */}
         <DialogActions className="upload-dialog-actions">
           <Button
             onClick={
@@ -328,6 +414,7 @@ const mutation = useMutation({
           >
             {isCancelling ? "Cancelling…" : "Cancel"}
           </Button>
+
           <Button
             type="submit"
             variant="contained"
@@ -341,14 +428,7 @@ const mutation = useMutation({
               isCancelling
             }
           >
-            {mutation.isPending ? (
-              <div className="upload-progress">
-                <LinearProgress variant="determinate" value={uploadProgress} />
-                <span>{uploadProgress}% uploaded</span>
-              </div>
-            ) : (
-              "Upload video"
-            )}
+            {mutation.isPending ? "Uploading…" : "Upload video"}
           </Button>
         </DialogActions>
       </form>

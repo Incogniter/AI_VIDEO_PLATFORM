@@ -154,14 +154,22 @@
 }
 
 .my-video-icon {
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
+  width: 120px;
+  height: 68px;
+  flex: 0 0 120px;
+  overflow: hidden;
   display: grid;
   place-items: center;
   border-radius: 9px;
   color: var(--lime);
   background: #242c1c;
+}
+.my-video-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 .my-video-details {
@@ -255,8 +263,16 @@
     padding: 11px;
   }
 
-  .my-video-icon {
-    width: 36px;
-    height: 36px;
+   .my-video-icon {
+    width: 96px;
+    height: 54px;
+    flex: 0 0 96px;
+    border-radius: 7px;
+  }
+
+  .my-video-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 }
