@@ -568,12 +568,22 @@ def get_user_videos(
     user_id = _get_user_id(user)
 
     try:
+        # Own videos (all statuses) + public videos (ready only).
+        visibility_filter = """
+            (
+                user_id = :user_id
+                OR (
+                    visibility = 'public'
+                    AND status = 'ready'
+                )
+            )
+        """
 
         total = db.execute(
-            text("""
+            text(f"""
                 SELECT COUNT(*)
                 FROM public.videos
-                WHERE user_id = :user_id
+                WHERE {visibility_filter}
             """),
             {
                 "user_id": str(user_id),
@@ -581,7 +591,7 @@ def get_user_videos(
         ).scalar_one()
 
         rows = db.execute(
-            text("""
+            text(f"""
                 SELECT
                     id,
                     title,
@@ -597,7 +607,7 @@ def get_user_videos(
                     created_at,
                     updated_at
                 FROM public.videos
-                WHERE user_id = :user_id
+                WHERE {visibility_filter}
                 ORDER BY created_at DESC, id DESC
                 LIMIT :limit
                 OFFSET :offset
@@ -609,26 +619,22 @@ def get_user_videos(
             },
         ).mappings().all()
 
-        # Collect all Storage paths.
+        # Collect original video and thumbnail paths.
         storage_paths = []
 
         for row in rows:
-
             if row["storage_path"]:
                 storage_paths.append(row["storage_path"])
 
             if row["thumbnail_path"]:
                 storage_paths.append(row["thumbnail_path"])
 
-        # Generate signed URLs in one request.
-        signed_urls = create_signed_storage_urls(
-            storage_paths
-        )
+        # Generate signed URLs.
+        signed_urls = create_signed_storage_urls(storage_paths)
 
         items = []
 
         for row in rows:
-
             items.append(
                 {
                     "video_id": str(row["id"]),
@@ -646,14 +652,11 @@ def get_user_videos(
                     "status": row["status"],
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
-
-                    # New fields.
                     "thumbnail_url": (
                         signed_urls.get(row["thumbnail_path"])
                         if row["thumbnail_path"]
                         else None
                     ),
-
                     "video_url": (
                         signed_urls.get(row["storage_path"])
                         if row["storage_path"]
@@ -670,7 +673,6 @@ def get_user_videos(
         }
 
     except SQLAlchemyError as exc:
-
         db.rollback()
 
         logger.exception(
