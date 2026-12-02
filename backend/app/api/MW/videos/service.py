@@ -1096,3 +1096,118 @@ def get_public_videos(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve public videos.",
         ) from exc
+def get_video_detail(
+    db: Session,
+    video_id: UUID,
+    user: dict | None = None,
+) -> dict[str, object]:
+
+    user_id = None
+
+    if user:
+        user_id = str(_get_user_id(user))
+
+    try:
+        video = db.execute(
+            text("""
+                SELECT
+                    id,
+                    user_id,
+                    title,
+                    description,
+                    storage_path,
+                    thumbnail_path,
+                    original_filename,
+                    mime_type,
+                    size_bytes,
+                    duration_seconds,
+                    visibility,
+                    status,
+                    created_at,
+                    updated_at
+                FROM public.videos
+                WHERE id = :video_id
+                  AND status = 'ready'
+                  AND (
+                      visibility = 'public'
+                      OR (
+                          visibility = 'private'
+                          AND user_id = :user_id
+                      )
+                  )
+                LIMIT 1
+            """),
+            {
+                "video_id": str(video_id),
+                "user_id": user_id,
+            },
+        ).mappings().first()
+
+        if not video:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Video not found or unavailable.",
+            )
+
+        if not video["storage_path"]:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Video playback is not available yet.",
+            )
+
+        storage_paths = [video["storage_path"]]
+
+        if video["thumbnail_path"]:
+            storage_paths.append(video["thumbnail_path"])
+
+        signed_urls = create_signed_storage_urls(storage_paths)
+
+        video_url = signed_urls.get(video["storage_path"])
+
+        if not video_url:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not generate a video playback URL.",
+            )
+
+        thumbnail_url = (
+            signed_urls.get(video["thumbnail_path"])
+            if video["thumbnail_path"]
+            else None
+        )
+
+        return {
+            "video_id": str(video["id"]),
+            "title": video["title"],
+            "description": video["description"] or "",
+            "original_filename": video["original_filename"],
+            "mime_type": video["mime_type"],
+            "size_bytes": video["size_bytes"],
+            "duration_seconds": (
+                float(video["duration_seconds"])
+                if video["duration_seconds"] is not None
+                else None
+            ),
+            "thumbnail_url": thumbnail_url,
+            "video_url": video_url,
+            "visibility": video["visibility"],
+            "status": video["status"],
+            "created_at": video["created_at"],
+            "updated_at": video["updated_at"],
+        }
+
+    except HTTPException:
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Could not retrieve video detail: video_id=%s",
+            video_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retrieve video details.",
+        ) from exc

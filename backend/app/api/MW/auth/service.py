@@ -72,6 +72,17 @@ def get_current_user(
 
     return user
 
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict | None:
+    """
+    Returns the authenticated user when a valid bearer token is provided.
+    Allows unauthenticated requests for public resources.
+    """
+    if credentials is None:
+        return None
+
+    return get_current_user(credentials)
 
 def create_device_login_request(db: Session, email: str) -> dict[str, object]:
     normalized_email = email.strip().lower()

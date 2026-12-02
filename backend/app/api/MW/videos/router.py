@@ -1,7 +1,6 @@
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
-
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -9,16 +8,14 @@ from fastapi import (
     Query,
     status,
 )
-
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
-from app.api.MW.auth.service import get_current_user
-
+from app.api.MW.auth.service import (
+    get_current_user,
+    get_optional_current_user,
+)
 from app.api.MW.videos.cleanup import delete_video
-
 from app.api.MW.videos.processing import process_video
-
 from app.api.MW.videos.service import (
     cancel_video_upload,
     complete_video_upload,
@@ -29,6 +26,7 @@ from app.api.MW.videos.service import (
     get_my_videos,
     get_recently_published_video,
     get_public_videos,
+    get_video_detail,
 )
 
 from app.db.session import get_db
@@ -277,4 +275,20 @@ def list_public_videos(
         limit=limit,
         offset=offset,
         search=search,
+    )
+    
+@router.get(
+    "/{video_id}",
+    response_model=VideoSummaryResponse,
+)
+def get_video_detail_endpoint(
+    video_id: UUID,
+    db: Session = Depends(get_db),
+    user: dict | None = Depends(get_optional_current_user),
+) -> dict[str, object]:
+
+    return get_video_detail(
+        db=db,
+        video_id=video_id,
+        user=user,
     )
