@@ -83,10 +83,11 @@ export default function WatchPage() {
       <div className="watch-layout">
         <main className="watch-main">
           <VideoPlayer
+            videoId={video.video_id}
             title={video.title}
             thumbnailUrl={video.thumbnail_url}
             videoUrl={video.video_url}
-            mimeType={video.mime_type}
+            visibility={video.visibility}
           />
 
           <div className="watch-video-heading">
