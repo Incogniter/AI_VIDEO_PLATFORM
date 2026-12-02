@@ -119,7 +119,7 @@ export default function WatchPage() {
               displayName={video.creator_display_name || "Community creator"}
               avatarUrl={video.creator_avatar_url}
             />
-            <VideoActions title={video.title} />
+            <VideoActions videoId={video.video_id} title={video.title} />{" "}
           </div>
 
           <CommentsSection videoId={video.video_id} />
