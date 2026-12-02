@@ -28,7 +28,6 @@
   display: grid;
   place-items: center;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 /* Brand */
@@ -219,7 +218,7 @@
 .search-box {
   height: 40px;
   max-width: 580px;
-  min-width: 0;
+  width: 500px;
   flex: 1;
   display: flex;
   align-items: center;
@@ -285,7 +284,6 @@
   display: flex;
   align-items: center;
   gap: 19px;
-  flex-shrink: 0;
 }
 
 .upload-button {
@@ -447,58 +445,92 @@
   }
 }
 
-/* Responsive Header */
+/* Mobile */
 
 @media (max-width: 760px) {
-  .topbar {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 0 16px;
-    min-width: 0;
+
+  .top-avatar {
+    width: 27px;
+    height: 27px;
   }
 
+  .sidebar {
+    display: none;
+  }
+
+  .main-column {
+    margin-left: 0;
+  }
+
+  .topbar {
+    height: 62px;
+    padding: 0 15px;
+    gap: 9px;
+  }
+
+  /* Mobile Menu / Search Toggle */
+
   .mobile-menu {
+    display: grid;
     flex: 0 0 36px;
+    z-index: 5;
   }
 
   .mobile-brand {
-    flex: 0 0 auto;
-    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 800 16px Manrope, sans-serif;
+    letter-spacing: -.6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mobile-brand .brand-mark {
+    width: 21px;
+    height: 21px;
+    border-radius: 6px;
   }
 
   /* Collapsed Search */
 
   .search-box {
-    position: relative;
-    flex: 0 0 40px;
-    width: 40px;
-    min-width: 40px;
-    max-width: 40px;
+    height: 37px;
     margin-left: auto;
+    max-width: 42px;
+    flex: 0 0 37px;
+    padding: 0 9px;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .search-box input,
+  .search-box kbd,
+  .search-clear {
+    display: none;
   }
 
   /* Expanded Search */
 
-  .search-box.search-box-open {
-    position: relative;
-    inset: auto;
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    height: 39px;
-    padding: 0 10px;
-    justify-content: flex-start;
-    background: #17191b;
-    border-color: #343839;
-    z-index: 1;
-  }
+.search-box.search-box-open {
+  position: absolute;
+  left: 50px;
+  right: 96px;
+  top: 12px;
+  max-width: none;
+  height: 39px;
+  flex: auto;
+  justify-content: flex-start;
+  padding: 0 10px;
+  background: #17191b;
+  border-color: #343839;
+  z-index: 4;
+}
 
   .search-box.search-box-open input {
     display: block;
-    min-width: 0;
-    flex: 1;
   }
 
   .search-box.search-box-open kbd {
@@ -512,46 +544,100 @@
   /* Header Actions */
 
   .topbar-actions {
-    position: relative;
-    display: flex;
-    align-items: center;
-    flex: 0 0 auto;
-    margin-left: 0;
     gap: 5px;
-    z-index: 2;
+    flex-shrink: 0;
+    z-index: 5;
   }
 
-  .notification-button,
-  .profile-avatar-button {
+  .notification-button {
+    display: grid !important;
+    width: 34px;
+    height: 36px;
     flex-shrink: 0;
+  }
+
+  .profile-avatar-button {
+    width: 34px;
+    height: 36px;
+    flex-shrink: 0;
+  }
+
+  .upload-button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .upload-button span {
+    display: none;
+  }
+
+  /* Page */
+
+  .page-content {
+    padding: 25px 16px 90px;
+  }
+
+  /* Bottom Navigation */
+
+  .mobile-nav {
+    position: fixed;
+    z-index: 6;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 64px;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    display: flex;
+    justify-content: space-around;
+    background: #101214f2;
+    border-top: 1px solid #292c2e;
+    backdrop-filter: blur(15px);
+  }
+
+  .mobile-nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #838989;
+    font-size: 9px;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .mobile-nav-item.active {
+    color: var(--lime);
   }
 }
 
 /* Small Mobile Screens */
 
 @media (max-width: 380px) {
-  .topbar {
-    padding: 0 10px;
-    gap: 5px;
-  }
 
   .mobile-brand {
     font-size: 14px;
     gap: 6px;
   }
 
-  .search-box.search-box-open {
-    min-width: 0;
+  .topbar {
+    padding: 0 10px;
+    gap: 5px;
   }
 
   .topbar-actions {
     gap: 3px;
   }
 
-  .notification-button,
+  .notification-button {
+    width: 32px;
+  }
+
   .profile-avatar-button {
     width: 32px;
-    flex-shrink: 0;
   }
 
   .page-content {

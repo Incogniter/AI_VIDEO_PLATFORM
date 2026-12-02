@@ -281,43 +281,42 @@ export default function AppShell() {
             {APP_BRAND}
           </NavLink>
 
-          {/* Search */}
-          <form
-            ref={searchFormRef}
-            className={`search-box ${searchOpen ? "search-box-open" : ""}`}
-            onSubmit={submitSearch}
-            onClick={() => setSearchOpen(true)}
-          >
-            <Search size={18} className="search-icon" />
-
-            <input
-              aria-label="Search videos, creators, topics"
-              placeholder="Search videos, creators, topics..."
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onFocus={() => setSearchOpen(true)}
-            />
-
-            {/* Clear Search */}
-            {query && (
-              <button
-                type="button"
-                className="search-clear"
-                aria-label="Clear search"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  clearSearch();
-                }}
-              >
-                <X size={15} />
-              </button>
-            )}
-
-            <kbd>⌘ K</kbd>
-          </form>
-
           {/* Header Actions */}
           <div className="topbar-actions">
+            {/* Search */}
+            <form
+              ref={searchFormRef}
+              className={`search-box ${searchOpen ? "search-box-open" : ""}`}
+              onSubmit={submitSearch}
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search size={18} className="search-icon" />
+
+              <input
+                aria-label="Search videos, creators, topics"
+                placeholder="Search videos, creators, topics..."
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onFocus={() => setSearchOpen(true)}
+              />
+
+              {/* Clear Search */}
+              {query && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Clear search"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    clearSearch();
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              )}
+
+              <kbd>⌘ K</kbd>
+            </form>
             {/* Notifications */}
             <button
               type="button"
