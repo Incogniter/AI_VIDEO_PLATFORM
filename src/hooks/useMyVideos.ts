@@ -2,6 +2,7 @@ import {
   useInfiniteQuery,
   useQuery,
   type InfiniteData,
+  type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 
 import {
@@ -16,30 +17,33 @@ interface UseMyVideosOptions {
   enabled?: boolean;
 }
 
-type MyVideosQueryKey = readonly ["my-videos"];
+const MY_VIDEOS_QUERY_KEY = ["my-videos"] as const;
 
-export function useMyVideos(options: UseMyVideosOptions = {}) {
+type MyVideosData = InfiniteData<VideoListResponse, number>;
+
+export function useMyVideos(
+  options: UseMyVideosOptions = {},
+): UseInfiniteQueryResult<MyVideosData, Error> {
   return useInfiniteQuery<
     VideoListResponse,
     Error,
-    InfiniteData<VideoListResponse, number>,
-    MyVideosQueryKey,
+    MyVideosData,
+    typeof MY_VIDEOS_QUERY_KEY,
     number
   >({
-    queryKey: ["my-videos"],
+    queryKey: MY_VIDEOS_QUERY_KEY,
 
     queryFn: ({ pageParam }) => getMyVideos(PAGE_SIZE, pageParam),
 
     initialPageParam: 0,
 
-    getNextPageParam: (lastPage): number | undefined => {
+    getNextPageParam: (lastPage) => {
       const nextOffset = lastPage.offset + lastPage.items.length;
 
       return nextOffset < lastPage.total ? nextOffset : undefined;
     },
 
     enabled: options.enabled ?? true,
-
     staleTime: 30_000,
     retry: false,
   });
@@ -48,11 +52,8 @@ export function useMyVideos(options: UseMyVideosOptions = {}) {
 export function useMyRecentlyPublishedVideo(enabled = true) {
   return useQuery({
     queryKey: ["my-recently-published-video"],
-
     queryFn: getMyRecentlyPublishedVideo,
-
     enabled,
-
     staleTime: 30_000,
     retry: false,
   });
