@@ -10,7 +10,12 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+
 STORAGE_TIMEOUT_SECONDS = 120.0
+
+STORAGE_LIST_PAGE_SIZE = 100
+
+STORAGE_DELETE_BATCH_SIZE = 1000
 
 
 # ---------------------------------------------------------
@@ -72,6 +77,16 @@ def get_storage_remove_url() -> str:
     )
 
 
+def get_storage_list_url() -> str:
+
+    bucket = quote(VIDEO_STORAGE_BUCKET, safe="")
+
+    return (
+        f"{get_storage_base_url()}/storage/v1/object/list/"
+        f"{bucket}"
+    )
+
+
 # ---------------------------------------------------------
 # CONTENT TYPES
 # ---------------------------------------------------------
@@ -110,6 +125,7 @@ def upload_hls_file(
         )
 
     content_type = get_content_type(local_file)
+
     storage_url = get_storage_object_url(storage_path)
 
     headers = {
@@ -160,6 +176,11 @@ def upload_hls_directory(
     if not local_directory.exists():
         raise FileNotFoundError(
             f"HLS directory not found: {local_directory}"
+        )
+
+    if not local_directory.is_dir():
+        raise NotADirectoryError(
+            f"HLS path is not a directory: {local_directory}"
         )
 
     master_playlist = local_directory / "master.m3u8"
@@ -233,19 +254,148 @@ def upload_hls_directory(
 
 
 # ---------------------------------------------------------
-# DELETE PARTIAL HLS OUTPUT
+# LIST STORAGE OBJECTS
 # ---------------------------------------------------------
 
-def delete_hls_directory(
-    user_id: str,
-    video_id: str,
-    attempt_number: int,
-) -> None:
+def list_storage_objects(
+    prefix: str,
+) -> list[str]:
+    """
+    Recursively list all actual file paths under a Storage prefix.
 
-    storage_prefix = (
-        f"videos/{user_id}/{video_id}/"
-        f"hls/attempt_{attempt_number}"
+    Supabase Storage list API returns both files and folders.
+    Folder entries have id=None.
+    Actual file entries have an object id.
+
+    Pagination is handled using limit and offset.
+    """
+
+    if not prefix:
+        raise ValueError(
+            "Storage prefix cannot be empty."
+        )
+
+    normalized_prefix = prefix.strip("/")
+
+    if not normalized_prefix:
+        raise ValueError(
+            "Invalid Storage prefix."
+        )
+
+    headers = {
+        **get_storage_headers(),
+        "Content-Type": "application/json",
+    }
+
+    url = get_storage_list_url()
+
+    pending_prefixes = [normalized_prefix]
+
+    discovered_files = []
+
+    discovered_folders = set()
+
+    with httpx.Client(
+        timeout=STORAGE_TIMEOUT_SECONDS,
+    ) as client:
+
+        while pending_prefixes:
+
+            current_prefix = pending_prefixes.pop()
+
+            offset = 0
+
+            while True:
+
+                payload = {
+                    "prefix": current_prefix,
+                    "limit": STORAGE_LIST_PAGE_SIZE,
+                    "offset": offset,
+                    "sortBy": {
+                        "column": "name",
+                        "order": "asc",
+                    },
+                }
+
+                response = client.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                )
+
+                response.raise_for_status()
+
+                items = response.json()
+
+                if not isinstance(items, list):
+                    raise RuntimeError(
+                        "Unexpected Supabase Storage list response."
+                    )
+
+                for item in items:
+
+                    name = item.get("name")
+
+                    if not name:
+                        continue
+
+                    # Storage listing returns names relative
+                    # to the requested prefix.
+                    object_path = (
+                        f"{current_prefix}/{name}"
+                    )
+
+                    object_id = item.get("id")
+
+                    # Actual files have an object ID.
+                    if object_id is not None:
+
+                        discovered_files.append(object_path)
+
+                    else:
+
+                        # Folder entries have id=None.
+                        # Recursively inspect their contents.
+                        if object_path not in discovered_folders:
+
+                            discovered_folders.add(object_path)
+
+                            pending_prefixes.append(
+                                object_path
+                            )
+
+                if len(items) < STORAGE_LIST_PAGE_SIZE:
+                    break
+
+                offset += STORAGE_LIST_PAGE_SIZE
+
+    # Remove duplicates while preserving order.
+    unique_files = list(dict.fromkeys(discovered_files))
+
+    logger.info(
+        "Storage listing completed: prefix=%s files=%s",
+        normalized_prefix,
+        len(unique_files),
     )
+
+    return unique_files
+
+
+# ---------------------------------------------------------
+# DELETE STORAGE OBJECTS IN BATCHES
+# ---------------------------------------------------------
+
+def delete_storage_objects(
+    storage_paths: list[str],
+) -> int:
+    """
+    Delete exact Storage object paths.
+
+    Supabase supports deleting up to 1000 objects per request.
+    """
+
+    if not storage_paths:
+        return 0
 
     url = get_storage_remove_url()
 
@@ -254,34 +404,116 @@ def delete_hls_directory(
         "Content-Type": "application/json",
     }
 
-    payload = {
-        "prefixes": [
-            storage_prefix,
-        ],
-    }
+    deleted_count = 0
+
+    with httpx.Client(
+        timeout=STORAGE_TIMEOUT_SECONDS,
+    ) as client:
+
+        for start in range(
+            0,
+            len(storage_paths),
+            STORAGE_DELETE_BATCH_SIZE,
+        ):
+
+            batch = storage_paths[
+                start:start + STORAGE_DELETE_BATCH_SIZE
+            ]
+
+            response = client.request(
+                "DELETE",
+                url,
+                headers=headers,
+                json={
+                    "prefixes": batch,
+                },
+            )
+
+            response.raise_for_status()
+
+            deleted_count += len(batch)
+
+            logger.info(
+                "Deleted Storage batch: %s/%s",
+                deleted_count,
+                len(storage_paths),
+            )
+
+    return deleted_count
+
+
+# ---------------------------------------------------------
+# DELETE PARTIAL HLS OUTPUT
+# ---------------------------------------------------------
+
+def delete_hls_directory(
+    user_id: str,
+    video_id: str,
+    attempt_number: int,
+) -> None:
+    """
+    Delete all HLS files belonging to one processing attempt.
+
+    Flow:
+        1. Build the exact attempt prefix.
+        2. List every object recursively.
+        3. Delete actual object paths in batches.
+    """
+
+    if attempt_number < 1:
+        raise ValueError(
+            "Attempt number must be greater than zero."
+        )
+
+    storage_prefix = (
+        f"videos/{user_id}/{video_id}/"
+        f"hls/attempt_{attempt_number}"
+    )
 
     try:
 
-        response = httpx.request(
-            "DELETE",
-            url,
-            headers=headers,
-            json=payload,
-            timeout=STORAGE_TIMEOUT_SECONDS,
+        storage_paths = list_storage_objects(
+            storage_prefix
         )
 
-        response.raise_for_status()
+        if not storage_paths:
+
+            logger.info(
+                "No HLS artifacts found for cleanup: "
+                "video_id=%s attempt=%s",
+                video_id,
+                attempt_number,
+            )
+
+            return
+
+        deleted_count = delete_storage_objects(
+            storage_paths
+        )
 
         logger.info(
-            "Deleted HLS processing artifacts: video_id=%s attempt=%s",
+            "HLS cleanup completed: video_id=%s "
+            "attempt=%s deleted=%s",
             video_id,
             attempt_number,
+            deleted_count,
         )
 
     except httpx.HTTPError:
 
         logger.exception(
-            "Could not delete HLS artifacts: video_id=%s attempt=%s",
+            "Storage API error during HLS cleanup: "
+            "video_id=%s attempt=%s",
+            video_id,
+            attempt_number,
+        )
+
+        raise
+
+    except Exception:
+
+        logger.exception(
+            "HLS cleanup failed: video_id=%s attempt=%s",
             video_id,
             attempt_number,
         )
