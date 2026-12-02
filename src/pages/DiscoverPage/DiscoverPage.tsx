@@ -107,10 +107,11 @@ const loadingError = user
       )}
 
       {/* Logged-in user's latest published video */}
-      <section className="featured-section">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">YOUR LIBRARY</p>
+     { user && (
+        <section className="featured-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">YOUR LIBRARY</p>
 
             <h2>Your videos</h2>
           </div>
@@ -188,7 +189,7 @@ const loadingError = user
             appear here.
           </div>
         ) : null}
-      </section>
+      </section>)}
 
       {/* AI features banner */}
       <section className="ai-banner">
