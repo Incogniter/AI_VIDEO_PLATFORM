@@ -18,6 +18,8 @@ import {
   type VideoVisibility,
 } from "../../api/videoUploads";
 
+import { ApiError } from "../../api/client";
+
 import {
   UPLOAD_LIMITS,
   USER_FACING_ERRORS,
@@ -52,10 +54,6 @@ export default function UploadDialog({ open, onClose }: Props) {
     null,
   );
 
-  const [uploadHandle, setUploadHandle] = useState<TusUploadHandle | null>(
-    null,
-  );
-
   const [isCancelling, setIsCancelling] = useState(false);
 
   // Keep cancellation and upload references outside React render state.
@@ -69,8 +67,8 @@ export default function UploadDialog({ open, onClose }: Props) {
     mutationFn: uploadVideoDirectly,
 
     onSuccess: async () => {
-      setUploadProgress(100);
-
+      // Completion may win the race against cancellation.
+      // Do not close or reset the dialog while cancellation is running.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["my-videos"],
@@ -80,19 +78,22 @@ export default function UploadDialog({ open, onClose }: Props) {
         }),
       ]);
 
+      if (isCancellingRef.current) {
+        return;
+      }
+
+      setUploadProgress(100);
+
       setUploadSession(null);
       uploadSessionRef.current = null;
 
-      setUploadHandle(null);
       uploadHandleRef.current = null;
-
       abortControllerRef.current = null;
 
       onClose();
     },
 
     onError: (error) => {
-      setUploadHandle(null);
       uploadHandleRef.current = null;
 
       if (error instanceof UploadCancelledError) {
@@ -110,7 +111,6 @@ export default function UploadDialog({ open, onClose }: Props) {
 
   function updateUploadHandle(handle: TusUploadHandle) {
     uploadHandleRef.current = handle;
-    setUploadHandle(handle);
   }
 
   function clearUploadSession() {
@@ -118,7 +118,6 @@ export default function UploadDialog({ open, onClose }: Props) {
     uploadHandleRef.current = null;
 
     setUploadSession(null);
-    setUploadHandle(null);
     setUploadProgress(0);
   }
 
@@ -137,7 +136,6 @@ export default function UploadDialog({ open, onClose }: Props) {
 
     setUploadProgress(0);
     setUploadSession(null);
-    setUploadHandle(null);
     setIsCancelling(false);
 
     uploadSessionRef.current = null;
@@ -221,10 +219,7 @@ export default function UploadDialog({ open, onClose }: Props) {
           abortControllerRef.current = null;
         }
 
-        if (uploadHandleRef.current) {
-          uploadHandleRef.current = null;
-          setUploadHandle(null);
-        }
+        uploadHandleRef.current = null;
       });
   }
 
@@ -284,7 +279,7 @@ export default function UploadDialog({ open, onClose }: Props) {
         }
       }
 
-      // 3. Wait for uploadVideoDirectly to finish its backend cleanup.
+      // 3. Wait for uploadVideoDirectly to finish backend cleanup.
       if (activeUploadPromise) {
         try {
           await activeUploadPromise;
@@ -295,8 +290,7 @@ export default function UploadDialog({ open, onClose }: Props) {
         }
       }
 
-      // 4. If a session remains, the upload service may not have completed
-      // its cleanup. Make one final cancellation attempt.
+      // 4. If a session remains, make one final cancellation attempt.
       const remainingSession = uploadSessionRef.current;
 
       if (remainingSession) {
@@ -313,17 +307,48 @@ export default function UploadDialog({ open, onClose }: Props) {
             error,
           );
 
-          // The backend only allows cancellation while status is uploading.
-          // A 409 may mean completion already moved the video to uploaded.
-          setFileError(
-            "The upload may have already completed. Refresh your videos to check its status.",
-          );
+          // Completion may have won the race. A 409 means the backend
+          // no longer considers this an active upload.
+          if (error instanceof ApiError && error.status === 409) {
+            setFileError(
+              "Upload completed and processing has started. You can track its status in My Videos.",
+            );
 
-          await queryClient.invalidateQueries({
-            queryKey: ["my-videos"],
-          });
+            setUploadSession(null);
+            uploadSessionRef.current = null;
+            uploadHandleRef.current = null;
 
-          return;
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["my-videos"],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["videos"],
+              }),
+            ]);
+
+            return;
+          }
+
+          if (error instanceof ApiError && error.status === 404) {
+            // The backend session was already removed.
+            clearUploadSession();
+          } else {
+            setFileError(
+              "Could not confirm cancellation. Refresh your videos to check the upload status.",
+            );
+
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["my-videos"],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["videos"],
+              }),
+            ]);
+
+            return;
+          }
         }
       }
 
@@ -345,7 +370,6 @@ export default function UploadDialog({ open, onClose }: Props) {
       setUploadProgress(0);
 
       setUploadSession(null);
-      setUploadHandle(null);
 
       uploadSessionRef.current = null;
       uploadHandleRef.current = null;
@@ -521,7 +545,7 @@ export default function UploadDialog({ open, onClose }: Props) {
             </small>
           </label>
 
-          {/* File validation error */}
+          {/* File validation and cancellation errors */}
           {fileError && (
             <p className="upload-error" role="alert">
               {fileError}

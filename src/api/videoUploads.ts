@@ -101,8 +101,8 @@ async function cleanupUploadSession(
       return;
     }
 
-    // A 409 can mean the upload has already moved out of the
-    // "uploading" state. Do not hide the original upload result.
+    // A 409 can mean completion already moved the video out
+    // of the "uploading" state. Do not hide the original result.
     console.error(
       "[Upload] Could not clean up backend upload session:",
       videoId,
@@ -322,7 +322,6 @@ export async function uploadVideoDirectly({
   }
 
   let session: VideoUploadSession;
-  let sessionCreatedByThisRequest = false;
 
   if (previousSession) {
     console.info(
@@ -346,11 +345,9 @@ export async function uploadVideoDirectly({
   } else {
     console.info("[Upload] Creating a new upload session");
 
-    // The initiation request itself cannot be cancelled by this AbortSignal.
-    // We check the signal immediately after it resolves and clean up the
-    // backend session if cancellation happened while it was pending.
+    // Initiation itself cannot be cancelled by AbortSignal.
+    // Check cancellation immediately after it resolves.
     session = await initiateVideoUpload(metadata);
-    sessionCreatedByThisRequest = true;
 
     onSession(session);
   }
@@ -388,6 +385,7 @@ export async function uploadVideoDirectly({
     } else {
       console.error("[Upload] Upload failed:", uploadError);
     }
+
     await cleanupUploadSession(session.video_id, onSessionCleared);
 
     throw uploadError instanceof UploadCancelledError || signal?.aborted
