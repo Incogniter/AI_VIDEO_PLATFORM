@@ -1,6 +1,7 @@
 import logging
 import subprocess
 import tempfile
+import threading
 import time
 
 from pathlib import Path
@@ -11,20 +12,24 @@ import httpx
 
 from sqlalchemy import text
 
-from app.api.MW.videos.cleanup import (
-    cleanup_processing_artifacts,
-)
+from app.api.MW.videos.cleanup import cleanup_processing_artifacts
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 from app.core.config import get_settings
 from app.db.session import SessionLocal
+
 from app.api.MW.streaming.hls_service import generate_hls
 from app.api.MW.streaming.storage import (
     upload_hls_directory,
     delete_hls_directory,
 )
 
+
 logger = logging.getLogger(__name__)
 
+
+# ---------------------------------------------------------
+# PROCESSING CONFIGURATION
+# ---------------------------------------------------------
 
 MAX_PROCESSING_ATTEMPTS = 3
 
@@ -33,6 +38,111 @@ RETRY_DELAYS_SECONDS = [5, 15]
 PROCESSING_TIMEOUT_SECONDS = 1800
 
 STALE_PROCESSING_MINUTES = 30
+
+HEARTBEAT_INTERVAL_SECONDS = 60
+
+
+# ---------------------------------------------------------
+# PROCESSING HEARTBEAT
+# ---------------------------------------------------------
+
+def start_processing_heartbeat(video_id: str):
+    """
+    Refresh video and outbox timestamps while processing
+    is actively running.
+
+    A separate database session is used so the heartbeat
+    does not interfere with the main processing transaction.
+    """
+
+    stop_event = threading.Event()
+
+    def heartbeat_worker():
+
+        while not stop_event.wait(HEARTBEAT_INTERVAL_SECONDS):
+
+            try:
+
+                with SessionLocal() as heartbeat_db:
+
+                    result = heartbeat_db.execute(
+                        text("""
+                            UPDATE public.videos v
+                            SET updated_at = NOW()
+                            FROM private.video_processing_outbox o
+                            WHERE v.id = :video_id
+                              AND v.status = 'processing'
+                              AND o.video_id = v.id
+                              AND o.event_type = 'video.uploaded'
+                              AND o.processed_at IS NULL
+                        """),
+                        {
+                            "video_id": video_id,
+                        },
+                    )
+
+                    if result.rowcount != 1:
+
+                        heartbeat_db.rollback()
+
+                        logger.warning(
+                            "Heartbeat stopped because video is "
+                            "no longer processing: %s",
+                            video_id,
+                        )
+
+                        return
+
+                    heartbeat_db.execute(
+                        text("""
+                            UPDATE private.video_processing_outbox
+                            SET locked_at = NOW()
+                            WHERE video_id = :video_id
+                              AND event_type = 'video.uploaded'
+                              AND processed_at IS NULL
+                        """),
+                        {
+                            "video_id": video_id,
+                        },
+                    )
+
+                    heartbeat_db.commit()
+
+                logger.debug(
+                    "Processing heartbeat refreshed: %s",
+                    video_id,
+                )
+
+            except Exception:
+
+                logger.exception(
+                    "Processing heartbeat failed: %s",
+                    video_id,
+                )
+
+    thread = threading.Thread(
+        target=heartbeat_worker,
+        name=f"video-heartbeat-{video_id}",
+        daemon=True,
+    )
+
+    thread.start()
+
+    return stop_event, thread
+
+
+def stop_processing_heartbeat(
+    stop_event: threading.Event,
+    thread: threading.Thread,
+) -> None:
+    """
+    Stop the heartbeat thread cleanly.
+    """
+
+    stop_event.set()
+
+    thread.join(timeout=5)
+
 
 # ---------------------------------------------------------
 # SUPABASE STORAGE
@@ -113,7 +223,7 @@ def upload_thumbnail(
 
 
 # ---------------------------------------------------------
-# VIDEO PROCESSING
+# VIDEO PROCESSING HELPERS
 # ---------------------------------------------------------
 
 def extract_video_duration(input_path: Path) -> float:
@@ -265,7 +375,7 @@ def mark_processing_failed(
 
 
 # ---------------------------------------------------------
-# MAIN PROCESSING FUNCTION
+# MAIN VIDEO PROCESSING FUNCTION
 # ---------------------------------------------------------
 
 def process_video(video_id: str) -> None:
@@ -303,7 +413,7 @@ def process_video(video_id: str) -> None:
             return
 
         # -------------------------------------------------
-        # 2. Claim the video ONCE.
+        # 2. Claim the video once.
         # -------------------------------------------------
 
         video = db.execute(
@@ -336,8 +446,7 @@ def process_video(video_id: str) -> None:
             return
 
         # -------------------------------------------------
-        # 3. Increment first attempt.
-        #    Claim and attempt update are committed together.
+        # 3. Claim the outbox event and increment attempts.
         # -------------------------------------------------
 
         attempts = db.execute(
@@ -370,327 +479,368 @@ def process_video(video_id: str) -> None:
 
         db.commit()
 
-        thumbnail_path = (
-            f"videos/{video['user_id']}/"
-            f"{parsed_video_id}/thumbnail.jpg"
+        # -------------------------------------------------
+        # 4. Start processing heartbeat.
+        # -------------------------------------------------
+
+        heartbeat_stop_event, heartbeat_thread = (
+            start_processing_heartbeat(video_id)
         )
 
-        # -------------------------------------------------
-        # 4. Execute processing attempts.
-        # -------------------------------------------------
+        try:
 
-        for attempt_number in range(
-            1,
-            MAX_PROCESSING_ATTEMPTS + 1,
-        ):
+            thumbnail_path = (
+                f"videos/{video['user_id']}/"
+                f"{parsed_video_id}/thumbnail.jpg"
+            )
 
-            # Increment attempts for retries.
-            # Do NOT claim the video again.
-            if attempt_number > 1:
+            # -------------------------------------------------
+            # 5. Execute processing attempts.
+            # -------------------------------------------------
 
-                attempts = db.execute(
-                    text("""
-                        UPDATE private.video_processing_outbox
-                        SET
-                            attempts = attempts + 1,
-                            locked_at = NOW(),
-                            locked_by = 'fastapi-background-task'
-                        WHERE video_id = :video_id
-                          AND event_type = 'video.uploaded'
-                          AND processed_at IS NULL
-                        RETURNING attempts
-                    """),
-                    {
-                        "video_id": video_id,
-                    },
-                ).scalar_one_or_none()
+            for attempt_number in range(
+                1,
+                MAX_PROCESSING_ATTEMPTS + 1,
+            ):
 
-                if attempts is None:
+                # Increment attempts for retries.
+                # Do not claim the video again.
 
-                    db.rollback()
+                if attempt_number > 1:
 
-                    logger.warning(
-                        "Processing event no longer pending: %s",
-                        video_id,
-                    )
-
-                    return
-
-                db.commit()
-
-            try:
-
-                # -----------------------------------------
-                # 5. Download and process original video.
-                # -----------------------------------------
-
-                with tempfile.TemporaryDirectory(
-                    prefix="synapse-video-"
-                ) as temp_dir:
-
-                    temp_root = Path(temp_dir)
-
-                    extension = (
-                        Path(video["storage_path"]).suffix
-                        or ".mp4"
-                    )
-
-                    input_path = temp_root / f"original{extension}"
-                    thumbnail_file = temp_root / "thumbnail.jpg"
-
-                    # -----------------------------------------
-                    # 1. Download original video.
-                    # -----------------------------------------
-
-                    download_video(
-                        video["storage_path"],
-                        input_path,
-                    )
-
-                    # -----------------------------------------
-                    # 2. Extract video duration.
-                    # -----------------------------------------
-
-                    duration = extract_video_duration(input_path)
-
-                    # -----------------------------------------
-                    # 3. Generate thumbnail.
-                    # -----------------------------------------
-
-                    extract_thumbnail(
-                        input_path,
-                        thumbnail_file,
-                        duration,
-                    )
-
-                    if (
-                        not thumbnail_file.exists()
-                        or thumbnail_file.stat().st_size == 0
-                    ):
-                        raise RuntimeError("Thumbnail extraction failed.")
-
-                    # -----------------------------------------
-                    # 4. Upload thumbnail.
-                    # -----------------------------------------
-
-                    upload_thumbnail(
-                        thumbnail_path,
-                        thumbnail_file,
-                    )
-
-                    # -----------------------------------------
-                    # 5. Generate HLS streaming files.
-                    # -----------------------------------------
-
-                    hls_directory = temp_root / "hls"
-
-                    hls_result = generate_hls(
-                        input_path=input_path,
-                        output_dir=hls_directory,
-                    )
-
-                    # -----------------------------------------
-                    # 6. Upload HLS playlists and segments.
-                    # -----------------------------------------
-
-                    hls_upload_result = upload_hls_directory(
-                        local_directory=hls_directory,
-                        user_id=str(video["user_id"]),
-                        video_id=video_id,
-                        attempt_number=attempt_number,
-                    )
-
-                    hls_path = hls_upload_result["master_playlist_path"]
-
-                    logger.info(
-                        "HLS processing completed: video_id=%s resolutions=%s segments=%s",
-                        video_id,
-                        hls_result["resolutions"],
-                        hls_result["segment_count"],
-                    )
-                # -----------------------------------------
-                # 6. Update video and outbox atomically.
-                # -----------------------------------------
-
-                result = db.execute(
-                    text("""
-                        UPDATE public.videos
-                        SET
-                            thumbnail_path = :thumbnail_path,
-                            hls_path = :hls_path,
-                            duration_seconds = :duration,
-                            status = 'ready',
-                            updated_at = NOW()
-                        WHERE id = :video_id
-                            AND status = 'processing'
-                    """),
-                    {
-                        "thumbnail_path": thumbnail_path,
-                        "hls_path": hls_path,
-                        "duration": duration,
-                        "video_id": video_id,
-                    },
-                )
-
-                if result.rowcount != 1:
-
-                    raise RuntimeError(
-                        "Video status changed before processing completed."
-                    )
-
-                outbox_result = db.execute(
-                    text("""
-                        UPDATE private.video_processing_outbox
-                        SET
-                            processed_at = NOW(),
-                            locked_at = NULL,
-                            locked_by = NULL,
-                            last_error = NULL,
-                            payload =
-                                COALESCE(payload, '{}'::jsonb)
-                                - 'last_error'
-                                - 'failed_at'
-                                - 'last_attempt_at'
-                        WHERE video_id = :video_id
-                          AND event_type = 'video.uploaded'
-                          AND processed_at IS NULL
-                    """),
-                    {
-                        "video_id": video_id,
-                    },
-                )
-
-                if outbox_result.rowcount != 1:
-
-                    raise RuntimeError(
-                        "Could not complete the processing event."
-                    )
-
-                db.commit()
-
-                logger.info(
-                    "Video processing completed: %s",
-                    video_id,
-                )
-
-                return
-
-            except Exception as exc:
-
-                db.rollback()
-
-                logger.exception(
-                    "Video processing failed: %s (attempt %s/%s)",
-                    video_id,
-                    attempt_number,
-                    MAX_PROCESSING_ATTEMPTS,
-                )
-
-                # -----------------------------------------
-                # 7. Clean partial thumbnail artifacts.
-                # -----------------------------------------
-
-                try:
-
-                    cleanup_processing_artifacts(
-                        thumbnail_path,
-                    )
-
-                except Exception:
-
-                    logger.exception(
-                        "Thumbnail cleanup failed: %s",
-                        video_id,
-                    )
-
-                error = str(exc)[:2000]
-                # -----------------------------------------
-                # Clean partial HLS artifacts.
-                # -----------------------------------------
-
-                try:
-
-                    delete_hls_directory(
-                        user_id=str(video["user_id"]),
-                        video_id=video_id,
-                        attempt_number=attempt_number,
-                    )
-
-                except Exception:
-
-                    logger.exception(
-                        "HLS cleanup failed: %s (attempt %s)",
-                        video_id,
-                        attempt_number,
-                    )
-
-                # -----------------------------------------
-                # 8. Retry if attempts remain.
-                # -----------------------------------------
-
-                if attempt_number < MAX_PROCESSING_ATTEMPTS:
-
-                    db.execute(
+                    attempts = db.execute(
                         text("""
                             UPDATE private.video_processing_outbox
                             SET
+                                attempts = attempts + 1,
+                                locked_at = NOW(),
+                                locked_by = 'fastapi-background-task'
+                            WHERE video_id = :video_id
+                              AND event_type = 'video.uploaded'
+                              AND processed_at IS NULL
+                            RETURNING attempts
+                        """),
+                        {
+                            "video_id": video_id,
+                        },
+                    ).scalar_one_or_none()
+
+                    if attempts is None:
+
+                        db.rollback()
+
+                        logger.warning(
+                            "Processing event no longer pending: %s",
+                            video_id,
+                        )
+
+                        return
+
+                    db.commit()
+
+                try:
+
+                    # -----------------------------------------
+                    # 6. Download and process original video.
+                    # -----------------------------------------
+
+                    with tempfile.TemporaryDirectory(
+                        prefix="synapse-video-"
+                    ) as temp_dir:
+
+                        temp_root = Path(temp_dir)
+
+                        extension = (
+                            Path(video["storage_path"]).suffix
+                            or ".mp4"
+                        )
+
+                        input_path = (
+                            temp_root / f"original{extension}"
+                        )
+
+                        thumbnail_file = (
+                            temp_root / "thumbnail.jpg"
+                        )
+
+                        # -------------------------------------
+                        # Download original video.
+                        # -------------------------------------
+
+                        download_video(
+                            video["storage_path"],
+                            input_path,
+                        )
+
+                        # -------------------------------------
+                        # Extract video duration.
+                        # -------------------------------------
+
+                        duration = extract_video_duration(
+                            input_path
+                        )
+
+                        # -------------------------------------
+                        # Generate thumbnail.
+                        # -------------------------------------
+
+                        extract_thumbnail(
+                            input_path,
+                            thumbnail_file,
+                            duration,
+                        )
+
+                        if (
+                            not thumbnail_file.exists()
+                            or thumbnail_file.stat().st_size == 0
+                        ):
+                            raise RuntimeError(
+                                "Thumbnail extraction failed."
+                            )
+
+                        # -------------------------------------
+                        # Upload thumbnail.
+                        # -------------------------------------
+
+                        upload_thumbnail(
+                            thumbnail_path,
+                            thumbnail_file,
+                        )
+
+                        # -------------------------------------
+                        # Generate HLS streaming files.
+                        # -------------------------------------
+
+                        hls_directory = temp_root / "hls"
+
+                        hls_result = generate_hls(
+                            input_path=input_path,
+                            output_dir=hls_directory,
+                        )
+
+                        # -------------------------------------
+                        # Upload HLS playlists and segments.
+                        # -------------------------------------
+
+                        hls_upload_result = upload_hls_directory(
+                            local_directory=hls_directory,
+                            user_id=str(video["user_id"]),
+                            video_id=video_id,
+                            attempt_number=attempt_number,
+                        )
+
+                        hls_path = (
+                            hls_upload_result["master_playlist_path"]
+                        )
+
+                        logger.info(
+                            "HLS processing completed: "
+                            "video_id=%s resolutions=%s segments=%s",
+                            video_id,
+                            hls_result["resolutions"],
+                            hls_result["segment_count"],
+                        )
+
+                    # -----------------------------------------
+                    # 7. Update video and outbox atomically.
+                    # -----------------------------------------
+
+                    result = db.execute(
+                        text("""
+                            UPDATE public.videos
+                            SET
+                                thumbnail_path = :thumbnail_path,
+                                hls_path = :hls_path,
+                                duration_seconds = :duration,
+                                status = 'ready',
+                                updated_at = NOW()
+                            WHERE id = :video_id
+                              AND status = 'processing'
+                        """),
+                        {
+                            "thumbnail_path": thumbnail_path,
+                            "hls_path": hls_path,
+                            "duration": duration,
+                            "video_id": video_id,
+                        },
+                    )
+
+                    if result.rowcount != 1:
+
+                        raise RuntimeError(
+                            "Video status changed before "
+                            "processing completed."
+                        )
+
+                    outbox_result = db.execute(
+                        text("""
+                            UPDATE private.video_processing_outbox
+                            SET
+                                processed_at = NOW(),
+                                locked_at = NULL,
+                                locked_by = NULL,
+                                last_error = NULL,
                                 payload =
                                     COALESCE(payload, '{}'::jsonb)
-                                    || jsonb_build_object(
-                                        'last_error', :error,
-                                        'last_attempt_at', NOW()
-                                    )
+                                    - 'last_error'
+                                    - 'failed_at'
+                                    - 'last_attempt_at'
                             WHERE video_id = :video_id
                               AND event_type = 'video.uploaded'
                               AND processed_at IS NULL
                         """),
                         {
                             "video_id": video_id,
-                            "error": error,
                         },
                     )
 
+                    if outbox_result.rowcount != 1:
+
+                        raise RuntimeError(
+                            "Could not complete the processing event."
+                        )
+
                     db.commit()
 
-                    delay = RETRY_DELAYS_SECONDS[
-                        attempt_number - 1
-                    ]
-
-                    logger.warning(
-                        "Retrying video %s in %s seconds.",
+                    logger.info(
+                        "Video processing completed: %s",
                         video_id,
-                        delay,
                     )
 
-                    time.sleep(delay)
+                    return
 
-                    continue
+                except Exception as exc:
 
-                # -----------------------------------------
-                # 9. All attempts exhausted.
-                # -----------------------------------------
+                    db.rollback()
 
-                mark_processing_failed(
-                    db,
-                    video_id,
-                    error,
-                )
+                    logger.exception(
+                        "Video processing failed: %s "
+                        "(attempt %s/%s)",
+                        video_id,
+                        attempt_number,
+                        MAX_PROCESSING_ATTEMPTS,
+                    )
 
-                logger.error(
-                    "Video failed after %s attempts: %s",
-                    MAX_PROCESSING_ATTEMPTS,
-                    video_id,
-                )
+                    # -----------------------------------------
+                    # Clean partial thumbnail artifacts.
+                    # -----------------------------------------
 
-                return
+                    try:
+
+                        cleanup_processing_artifacts(
+                            thumbnail_path,
+                        )
+
+                    except Exception:
+
+                        logger.exception(
+                            "Thumbnail cleanup failed: %s",
+                            video_id,
+                        )
+
+                    error = str(exc)[:2000]
+
+                    # -----------------------------------------
+                    # Clean partial HLS artifacts.
+                    # -----------------------------------------
+
+                    try:
+
+                        delete_hls_directory(
+                            user_id=str(video["user_id"]),
+                            video_id=video_id,
+                            attempt_number=attempt_number,
+                        )
+
+                    except Exception:
+
+                        logger.exception(
+                            "HLS cleanup failed: %s (attempt %s)",
+                            video_id,
+                            attempt_number,
+                        )
+
+                    # -----------------------------------------
+                    # Retry if attempts remain.
+                    # -----------------------------------------
+
+                    if attempt_number < MAX_PROCESSING_ATTEMPTS:
+
+                        db.execute(
+                            text("""
+                                UPDATE private.video_processing_outbox
+                                SET
+                                    payload =
+                                        COALESCE(payload, '{}'::jsonb)
+                                        || jsonb_build_object(
+                                            'last_error', :error,
+                                            'last_attempt_at', NOW()
+                                        )
+                                WHERE video_id = :video_id
+                                  AND event_type = 'video.uploaded'
+                                  AND processed_at IS NULL
+                            """),
+                            {
+                                "video_id": video_id,
+                                "error": error,
+                            },
+                        )
+
+                        db.commit()
+
+                        delay = RETRY_DELAYS_SECONDS[
+                            attempt_number - 1
+                        ]
+
+                        logger.warning(
+                            "Retrying video %s in %s seconds.",
+                            video_id,
+                            delay,
+                        )
+
+                        time.sleep(delay)
+
+                        continue
+
+                    # -----------------------------------------
+                    # All attempts exhausted.
+                    # -----------------------------------------
+
+                    mark_processing_failed(
+                        db,
+                        video_id,
+                        error,
+                    )
+
+                    logger.error(
+                        "Video failed after %s attempts: %s",
+                        MAX_PROCESSING_ATTEMPTS,
+                        video_id,
+                    )
+
+                    return
+
+        finally:
+
+            # Always stop heartbeat:
+            # success, failure, retry exhaustion, or exception.
+
+            stop_processing_heartbeat(
+                heartbeat_stop_event,
+                heartbeat_thread,
+            )
 
 
 # ---------------------------------------------------------
 # RECOVER INTERRUPTED PROCESSING AFTER API RESTART
 # ---------------------------------------------------------
+
 def recover_interrupted_video_processing() -> int:
     """
     Recover stale processing jobs after an API restart.
+
+    The outbox heartbeat is checked first. If it is missing,
+    videos.updated_at is used as a fallback.
     """
 
     recovered_count = 0
@@ -709,7 +859,10 @@ def recover_interrupted_video_processing() -> int:
                     WHERE v.status = 'processing'
                       AND o.event_type = 'video.uploaded'
                       AND o.processed_at IS NULL
-                      AND v.updated_at <
+                      AND COALESCE(
+                            o.locked_at,
+                            v.updated_at
+                          ) <
                           NOW() - (
                               INTERVAL '1 minute'
                               * :stale_minutes
@@ -724,6 +877,11 @@ def recover_interrupted_video_processing() -> int:
             for row in stale_videos:
 
                 video_id = str(row["id"])
+
+                error = (
+                    "Processing was interrupted by an API "
+                    "restart or timeout. Please retry."
+                )
 
                 db.execute(
                     text("""
@@ -759,10 +917,7 @@ def recover_interrupted_video_processing() -> int:
                     """),
                     {
                         "video_id": video_id,
-                        "error": (
-                            "Processing was interrupted by an API "
-                            "restart or timeout. Please retry."
-                        ),
+                        "error": error,
                     },
                 )
 
