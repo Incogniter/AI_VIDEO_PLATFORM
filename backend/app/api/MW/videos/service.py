@@ -327,6 +327,7 @@ def complete_video_upload(
         "video_id": str(video_id),
         "status": "uploaded",
     }
+
 def cancel_video_upload(
     db: Session,
     user: dict,
@@ -343,7 +344,8 @@ def cancel_video_upload(
         )
 
     try:
-        # 1. Retrieve and lock the upload record.
+        # Lock the video row so completion and cancellation cannot
+        # modify the same upload simultaneously.
         video = db.execute(
             text("""
                 SELECT id, storage_path, status
@@ -364,14 +366,17 @@ def cancel_video_upload(
                 detail="Video upload not found.",
             )
 
-        # 2. Only allow cancellation while uploading.
+        # Completion wins if it already changed the status.
         if video["status"] != "uploading":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Only an in-progress upload can be cancelled.",
+                detail=(
+                    "This upload has already completed or entered processing "
+                    "and can no longer be cancelled."
+                ),
             )
 
-        # 3. Validate that the object belongs to this user and video.
+        # Validate that the object belongs to this user and video.
         expected_prefix = f"videos/{user_id}/{video_id}/"
         storage_path = video["storage_path"]
 
@@ -381,7 +386,7 @@ def cancel_video_upload(
                 detail="Invalid video storage path.",
             )
 
-        # 4. Delete the object through Supabase Storage API.
+        # Delete the object through Supabase Storage API.
         admin_key = settings.SUPABASE_SERVICE_ROLE_KEY
 
         headers = {
@@ -435,7 +440,7 @@ def cancel_video_upload(
                 detail="Could not remove the uploaded video. Please retry.",
             )
 
-        # 5. Delete the database record only after Storage cleanup succeeds.
+        # Delete the database record only after Storage cleanup succeeds.
         result = db.execute(
             text("""
                 DELETE FROM public.videos
@@ -481,6 +486,7 @@ def cancel_video_upload(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not cancel this video upload.",
         ) from exc
+        
 def create_signed_storage_urls(
     paths: list[str],
 ) -> dict[str, str]:
