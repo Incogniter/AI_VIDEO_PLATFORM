@@ -18,6 +18,7 @@ import { getDisplayName } from "../../auth/profile";
 import { formatToday, getGreeting } from "../../utils/greeting";
 
 import "./DiscoverPage.css";
+import { useProfile } from "../../hooks/useProfile";
 
 function formatFileSize(bytes: number | null): string {
   if (bytes == null) return "Size unavailable";
@@ -52,8 +53,9 @@ export default function DiscoverPage() {
 
   const { user } = useAuth();
 
-  const displayName = getDisplayName(user);
+const { data: profile } = useProfile();
 
+const displayName = profile?.display_name?.trim() || getDisplayName(user);
   // Latest published video belonging to the logged-in user.
 const featuredQuery = useMyRecentlyPublishedVideo(Boolean(user));
 
@@ -107,10 +109,11 @@ const loadingError = user
       )}
 
       {/* Logged-in user's latest published video */}
-      <section className="featured-section">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">YOUR LIBRARY</p>
+     { user && (
+        <section className="featured-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">YOUR LIBRARY</p>
 
             <h2>Your videos</h2>
           </div>
@@ -188,7 +191,7 @@ const loadingError = user
             appear here.
           </div>
         ) : null}
-      </section>
+      </section>)}
 
       {/* AI features banner */}
       <section className="ai-banner">
