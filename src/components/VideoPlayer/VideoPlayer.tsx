@@ -24,7 +24,9 @@ export default function VideoPlayer({
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
-
+  const [orientation, setOrientation] = useState<
+    "landscape" | "portrait" | "square"
+  >("landscape");
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
@@ -198,27 +200,39 @@ export default function VideoPlayer({
   }, [videoId, videoUrl, visibility]);
 
   if (hasError) {
-    return (
-      <div className="watch-player watch-player-unavailable">
-        <FileVideo size={38} />
-
-        <strong>Unable to play this video</strong>
-
-        <span>The video could not be loaded. Please try again.</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="watch-player">
-      <video
-        ref={videoRef}
-        controls
-        playsInline
-        preload="metadata"
-        poster={thumbnailUrl || undefined}
-        aria-label={title}
-      />
+    <div className="watch-player watch-player-unavailable">
+      <FileVideo size={38} />
+
+      <strong>Unable to play this video</strong>
+
+      <span>The video could not be loaded. Please try again.</span>
     </div>
   );
+}
+
+return (
+  <div className={`watch-player watch-player-${orientation}`}>
+    <video
+      ref={videoRef}
+      className="watch-player-video"
+      controls
+      playsInline
+      preload="metadata"
+      poster={thumbnailUrl || undefined}
+      aria-label={title}
+      onLoadedMetadata={(event) => {
+        const { videoWidth, videoHeight } = event.currentTarget;
+
+        if (videoWidth > videoHeight) {
+          setOrientation("landscape");
+        } else if (videoHeight > videoWidth) {
+          setOrientation("portrait");
+        } else {
+          setOrientation("square");
+        }
+      }}
+    />
+  </div>
+)
 }

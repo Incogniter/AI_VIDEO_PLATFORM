@@ -1,12 +1,20 @@
+/* =========================================
+   BASE PLAYER
+========================================= */
+
 .watch-player {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid #292d2f;
   border-radius: 16px;
-  background: #090b0c;
+  background: #000;
+  margin-inline: auto;
 }
+
+/* =========================================
+   VIDEO ELEMENT
+========================================= */
 
 .watch-player-video {
   display: block;
@@ -21,7 +29,39 @@
   outline-offset: -2px;
 }
 
+/* =========================================
+   LANDSCAPE VIDEO
+========================================= */
+
+.watch-player-landscape {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+/* =========================================
+   PORTRAIT VIDEO
+========================================= */
+
+.watch-player-portrait {
+  width: min(100%, 420px, calc((100svh - 100px) * 9 / 16));
+  aspect-ratio: 9 / 16;
+}
+
+/* =========================================
+   SQUARE VIDEO
+========================================= */
+
+.watch-player-square {
+  width: min(100%, 650px);
+  aspect-ratio: 1 / 1;
+}
+
+/* =========================================
+   UNAVAILABLE STATE
+========================================= */
+
 .watch-player-unavailable {
+  aspect-ratio: 16 / 9;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -42,8 +82,42 @@
   font-size: 12px;
 }
 
+/* =========================================
+   MOBILE
+========================================= */
+
 @media (max-width: 600px) {
   .watch-player {
     border-radius: 10px;
+  }
+
+  .watch-player-landscape {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+
+  .watch-player-portrait {
+    width: min(100%, 420px, calc((100svh - 100px) * 9 / 16));
+    aspect-ratio: 9 / 16;
+  }
+
+  .watch-player-square {
+    width: min(100%, 100%);
+    aspect-ratio: 1 / 1;
+  }
+}
+
+/* =========================================
+   MOBILE LANDSCAPE SCREEN
+========================================= */
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .watch-player-landscape {
+    width: min(100%, calc((100svh - 40px) * 16 / 9));
+    margin-inline: auto;
+  }
+
+  .watch-player-portrait {
+    width: min(100%, calc((100svh - 40px) * 9 / 16));
   }
 }
