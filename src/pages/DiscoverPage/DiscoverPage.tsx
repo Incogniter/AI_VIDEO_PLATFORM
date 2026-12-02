@@ -55,10 +55,9 @@ export default function DiscoverPage() {
   const displayName = getDisplayName(user);
 
   // Latest published video belonging to the logged-in user.
-  const featuredQuery = useMyRecentlyPublishedVideo();
+const featuredQuery = useMyRecentlyPublishedVideo(Boolean(user));
 
-  // Public videos from all users.
-  const publicVideosQuery = useVideos();
+const publicVideosQuery = useVideos(search);
 
   const featuredVideo = featuredQuery.data?.items[0];
 
@@ -82,8 +81,9 @@ export default function DiscoverPage() {
     );
   }, [publicVideos, search]);
 
-  const loadingError = featuredQuery.error || publicVideosQuery.error;
-
+const loadingError = user
+  ? featuredQuery.error || publicVideosQuery.error
+  : publicVideosQuery.error;
   return (
     <div className="discover-page">
       {/* Welcome section */}
@@ -98,7 +98,7 @@ export default function DiscoverPage() {
       </div>
 
       {/* API errors */}
-      {(featuredQuery.isError || publicVideosQuery.isError) && (
+      {((user && featuredQuery.isError) || publicVideosQuery.isError) && (
         <div className="api-notice" role="alert">
           {loadingError instanceof ApiError
             ? loadingError.message
@@ -116,7 +116,7 @@ export default function DiscoverPage() {
           </div>
         </div>
 
-        {featuredQuery.isLoading ? (
+        {user && featuredQuery.isLoading ? (
           <div
             className="hero-card hero-loading"
             aria-label="Loading your latest published video"
@@ -182,12 +182,12 @@ export default function DiscoverPage() {
               </div>
             </div>
           </article>
-        ) : (
+        ) : user && !featuredVideo ? (
           <div className="empty-state">
             You haven't published a video yet. Your latest published video will
             appear here.
           </div>
-        )}
+        ) : null}
       </section>
 
       {/* AI features banner */}

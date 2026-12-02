@@ -22,11 +22,15 @@ export function useMyVideos() {
   });
 }
 
-export function useMyRecentlyPublishedVideo() {
+export function useMyRecentlyPublishedVideo(enabled = true) {
   return useQuery({
     queryKey: ["my-recently-published-video"],
+
     queryFn: getMyRecentlyPublishedVideo,
-    staleTime: 10_000,
+
+    enabled,
+
+    staleTime: 30_000,
     retry: false,
   });
 }

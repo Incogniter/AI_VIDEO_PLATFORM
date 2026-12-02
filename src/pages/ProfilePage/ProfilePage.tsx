@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ChangeEvent,
+} from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -17,6 +23,7 @@ import {
   Globe2,
   Trash2,
   RefreshCw,
+  Camera,
 } from "lucide-react";
 
 import { getCurrentBackendUser } from "../../api/auth";
@@ -28,9 +35,18 @@ import {
   type VideoSummary,
 } from "../../api/videos";
 
+import { supabase } from "../../auth/supabase";
+
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
-import { getDisplayName } from "../../auth/profile";
+
+import {
+  getDisplayName,
+  getProfile,
+  saveProfile as persistProfile,
+  uploadProfileAvatar,
+  deleteProfileAvatar,
+} from "../../auth/profile";
 
 import { APP_ROUTES, USER_FACING_ERRORS } from "../../constants/app";
 
@@ -54,24 +70,46 @@ export default function ProfilePage() {
 
   const queryClient = useQueryClient();
 
+  // --------------------------------------------------
+  // Profile state
+  // --------------------------------------------------
+
   const [name, setName] = useState("");
   const [initialName, setInitialName] = useState("");
 
+  const [bio, setBio] = useState("");
+  const [initialBio, setInitialBio] = useState("");
+
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  const [avatarError, setAvatarError] = useState("");
+
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  // --------------------------------------------------
+  // Video state
+  // --------------------------------------------------
 
   const [selectedVideo, setSelectedVideo] = useState<VideoSummary | null>(null);
 
   const [actionError, setActionError] = useState("");
 
-  const videosQuery = useMyVideos();
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  const fetchNextPage = videosQuery.fetchNextPage;
+  const videosQuery = useMyVideos();
+    const fetchNextPage = videosQuery.fetchNextPage;
+
 
   const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  // --------------------------------------------------
+  // Backend authentication status
+  // --------------------------------------------------
 
   const backendUser = useQuery({
     queryKey: ["auth", "me", user?.id],
@@ -80,10 +118,94 @@ export default function ProfilePage() {
     retry: false,
   });
 
-  // Check whether display name has changed
+  // --------------------------------------------------
+  // Profile change detection
+  // --------------------------------------------------
+
   const hasNameChanged = name.trim() !== initialName.trim();
 
+  const hasBioChanged = bio.trim() !== initialBio.trim();
+
+  const hasProfileChanged = hasNameChanged || hasBioChanged;
+
+  // --------------------------------------------------
+  // Load profile
+  // --------------------------------------------------
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadUserProfile() {
+      if (!user) {
+        setName("");
+        setInitialName("");
+        setBio("");
+        setInitialBio("");
+        setAvatarUrl(null);
+
+        setProfileLoading(false);
+        return;
+      }
+
+      setProfileLoading(true);
+
+      setNotice("");
+      setError("");
+      setAvatarError("");
+
+      // Initialize from Supabase Auth metadata first.
+      const authDisplayName = getDisplayName(user);
+
+      setName(authDisplayName);
+      setInitialName(authDisplayName);
+
+      try {
+        const profile = await getProfile(user.id);
+
+        if (!active) return;
+
+        if (profile) {
+          const profileName = profile.display_name?.trim() || authDisplayName;
+
+          const profileBio = profile.bio ?? "";
+
+          setName(profileName);
+          setInitialName(profileName);
+
+          setBio(profileBio);
+          setInitialBio(profileBio);
+
+          setAvatarUrl(profile.avatar_url ?? null);
+        } else {
+          // No public profile record exists yet.
+          setBio("");
+          setInitialBio("");
+          setAvatarUrl(null);
+        }
+      } catch {
+        if (active) {
+          setError(
+            "Could not load your profile. Please refresh and try again.",
+          );
+        }
+      } finally {
+        if (active) {
+          setProfileLoading(false);
+        }
+      }
+    }
+
+    void loadUserProfile();
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  // --------------------------------------------------
   // Delete video
+  // --------------------------------------------------
+
   const deleteMutation = useMutation({
     mutationFn: deleteVideo,
 
@@ -98,6 +220,7 @@ export default function ProfilePage() {
         queryClient.invalidateQueries({
           queryKey: ["my-videos"],
         }),
+
         queryClient.invalidateQueries({
           queryKey: ["videos"],
         }),
@@ -109,7 +232,10 @@ export default function ProfilePage() {
     },
   });
 
+  // --------------------------------------------------
   // Change Draft / Published status
+  // --------------------------------------------------
+
   const visibilityMutation = useMutation({
     mutationFn: ({
       videoId,
@@ -128,9 +254,11 @@ export default function ProfilePage() {
         queryClient.invalidateQueries({
           queryKey: ["my-videos"],
         }),
+
         queryClient.invalidateQueries({
           queryKey: ["videos"],
         }),
+
         queryClient.invalidateQueries({
           queryKey: ["my-recently-published-video"],
         }),
@@ -142,7 +270,10 @@ export default function ProfilePage() {
     },
   });
 
+  // --------------------------------------------------
   // Retry failed video processing
+  // --------------------------------------------------
+
   const retryMutation = useMutation({
     mutationFn: retryVideoProcessing,
 
@@ -161,18 +292,267 @@ export default function ProfilePage() {
     },
   });
 
-  // Initialize profile name
-  useEffect(() => {
-    const currentName = getDisplayName(user);
+  // --------------------------------------------------
+  // Save profile
+  // --------------------------------------------------
 
-    setName(currentName);
-    setInitialName(currentName);
+  async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
 
+    if (!user || busy || profileLoading) return;
+
+    const trimmedName = name.trim();
+    const trimmedBio = bio.trim();
+
+    if (!trimmedName) {
+      setError("Display name cannot be empty.");
+      return;
+    }
+
+    if (trimmedName.length > 80) {
+      setError("Display name cannot exceed 80 characters.");
+      return;
+    }
+
+    if (trimmedBio.length > 300) {
+      setError("Bio cannot exceed 300 characters.");
+      return;
+    }
+
+    setBusy(true);
     setNotice("");
     setError("");
-  }, [user]);
 
-  // Infinite scrolling using IntersectionObserver
+    try {
+      // Update Supabase Auth metadata.
+      await updateDisplayName(trimmedName);
+
+      // Save public profile data.
+      await persistProfile({
+        id: user.id,
+        display_name: trimmedName,
+        bio: trimmedBio,
+      });
+
+      setName(trimmedName);
+      setInitialName(trimmedName);
+
+      setBio(trimmedBio);
+      setInitialBio(trimmedBio);
+
+      await queryClient.invalidateQueries({
+        queryKey: ["profile", user.id],
+      });
+
+      setNotice("Your profile has been updated.");
+    } catch {
+      setError(USER_FACING_ERRORS.profileUpdate);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // --------------------------------------------------
+  // Upload / replace avatar
+  // --------------------------------------------------
+
+  async function handleAvatarUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+
+    if (!file || !user || avatarBusy) return;
+
+    setAvatarBusy(true);
+    setAvatarError("");
+    setNotice("");
+    setError("");
+
+    let uploadedAvatarUrl: string | null = null;
+
+    try {
+      if (!supabase) {
+        throw new Error("Supabase is not configured.");
+      }
+
+      const previousAvatarUrl = avatarUrl;
+
+      // Upload the new image.
+      uploadedAvatarUrl = await uploadProfileAvatar(user.id, file);
+
+      // Ensure a profile record exists.
+      await persistProfile({
+        id: user.id,
+        display_name: name.trim() || getDisplayName(user),
+        bio: bio.trim(),
+      });
+
+      // Update the avatar URL in the profile record.
+      const { error: updateError } = await supabase
+        .from("profiles")
+        .update({
+          avatar_url: uploadedAvatarUrl,
+        })
+        .eq("id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      // Update UI after the database update succeeds.
+      setAvatarUrl(uploadedAvatarUrl);
+
+      // Remove the previous uploaded image after replacement.
+      if (previousAvatarUrl) {
+        try {
+          await deleteProfileAvatar(previousAvatarUrl, user.id);
+        } catch {
+          // The new avatar is already saved.
+          // Failure to remove an old image should not undo the update.
+          console.warn("Could not remove the previous avatar.");
+        }
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: ["profile", user.id],
+      });
+
+      setNotice("Profile picture updated.");
+    } catch (uploadError) {
+      // Clean up the newly uploaded image if saving failed.
+      if (uploadedAvatarUrl) {
+        try {
+          await deleteProfileAvatar(uploadedAvatarUrl, user.id);
+        } catch {
+          console.warn("Could not clean up the failed avatar upload.");
+        }
+      }
+
+      console.error("Avatar upload failed:", uploadError);
+
+      setAvatarError(
+        "Could not upload your profile picture. Please try again.",
+      );
+    } finally {
+      setAvatarBusy(false);
+
+      // Allow selecting the same file again.
+      event.target.value = "";
+    }
+  }
+
+  // --------------------------------------------------
+  // Remove avatar
+  // --------------------------------------------------
+
+  async function handleRemoveAvatar() {
+    if (!user || !avatarUrl || avatarBusy) return;
+
+    setAvatarBusy(true);
+    setAvatarError("");
+    setNotice("");
+
+    try {
+      if (!supabase) {
+        throw new Error("Supabase is not configured.");
+      }
+
+      // First remove the reference from the database.
+      const { error: updateError } = await supabase
+        .from("profiles")
+        .update({
+          avatar_url: null,
+        })
+        .eq("id", user.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      const previousAvatarUrl = avatarUrl;
+
+      setAvatarUrl(null);
+
+      // Then remove the actual file.
+      try {
+        await deleteProfileAvatar(previousAvatarUrl, user.id);
+      } catch {
+        // Profile is already updated. A leftover storage object
+        // can be cleaned up later without blocking the user.
+        console.warn("Could not remove the previous avatar file.");
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: ["profile", user.id],
+      });
+
+      setNotice(
+        "Profile picture removed. Your Google photo will be used if available.",
+      );
+    } catch (removeError) {
+      console.error("Avatar removal failed:", removeError);
+
+      setAvatarError(
+        "Could not remove your profile picture. Please try again.",
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  // --------------------------------------------------
+  // Sign out
+  // --------------------------------------------------
+
+  async function handleSignOut() {
+    if (busy) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      await signOut();
+    } catch {
+      setError(USER_FACING_ERRORS.signOut);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // --------------------------------------------------
+  // File size formatter
+  // --------------------------------------------------
+
+  function formatFileSize(bytes: number | null) {
+    if (bytes == null) {
+      return "Size unavailable";
+    }
+
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(0)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  // --------------------------------------------------
+  // Upload date formatter
+  // --------------------------------------------------
+
+  function formatUploadDate(value: string) {
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return "Date unavailable";
+    }
+
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+    }).format(date);
+  }
+
+  // --------------------------------------------------
+  // Infinite scrolling
+  // --------------------------------------------------
+
   useEffect(() => {
     const sentinel = loadMoreRef.current;
 
@@ -214,81 +594,18 @@ export default function ProfilePage() {
     videosQuery.fetchNextPage,
   ]);
 
-  // Save profile
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const trimmedName = name.trim();
-
-    // Prevent saving when nothing has changed
-    if (!trimmedName || !hasNameChanged || busy) {
-      return;
-    }
-
-    setBusy(true);
-    setNotice("");
-    setError("");
-
-    try {
-      await updateDisplayName(trimmedName);
-
-      // Update original name after successful save
-      setName(trimmedName);
-      setInitialName(trimmedName);
-
-      setNotice("Your profile name has been updated.");
-    } catch {
-      setError(USER_FACING_ERRORS.profileUpdate);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Sign out
-  async function handleSignOut() {
-    setBusy(true);
-    setError("");
-
-    try {
-      await signOut();
-    } catch {
-      setError(USER_FACING_ERRORS.signOut);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Format file size
-  function formatFileSize(bytes: number | null) {
-    if (bytes == null) {
-      return "Size unavailable";
-    }
-
-    if (bytes < 1024 * 1024) {
-      return `${(bytes / 1024).toFixed(0)} KB`;
-    }
-
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
-  // Format upload date
-  function formatUploadDate(value: string) {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-      return "Date unavailable";
-    }
-
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-    }).format(date);
-  }
+  // --------------------------------------------------
+  // Authentication loading
+  // --------------------------------------------------
 
   if (isAuthLoading) {
     return <PageSkeleton />;
   }
 
+  // --------------------------------------------------
   // Guest profile
+  // --------------------------------------------------
+
   if (!user) {
     return (
       <section className="profile-page">
@@ -315,6 +632,10 @@ export default function ProfilePage() {
     );
   }
 
+  // --------------------------------------------------
+  // Main profile page
+  // --------------------------------------------------
+
   return (
     <section className="profile-page">
       <p className="eyebrow">ACCOUNT SETTINGS</p>
@@ -322,20 +643,69 @@ export default function ProfilePage() {
       <h1>Your profile</h1>
 
       <p className="profile-subtitle">
-        Your Google profile photo is used automatically. You can change the name
-        shown in Streamline.
+        Manage your profile picture, display name and bio. Your Google profile
+        photo is used automatically when you have not uploaded a custom picture.
       </p>
 
       <div className="profile-card">
-        {/* User information */}
-        <UserAvatar user={user} name={getDisplayName(user)} size="large" />
+        {/* Profile avatar editor */}
+
+        <div className="profile-avatar-editor">
+          <UserAvatar
+            user={user}
+            name={name || getDisplayName(user)}
+            avatarUrl={avatarUrl}
+            size="large"
+          />
+
+          <div className="profile-avatar-actions">
+            <label
+              className={`avatar-upload-button ${
+                avatarBusy ? "is-disabled" : ""
+              }`}
+            >
+              <Camera size={15} />
+
+              {avatarBusy ? "Uploading..." : "Change photo"}
+
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                disabled={avatarBusy}
+                onChange={handleAvatarUpload}
+              />
+            </label>
+
+            {avatarUrl && (
+              <Button
+                size="small"
+                color="error"
+                disabled={avatarBusy}
+                onClick={handleRemoveAvatar}
+              >
+                Remove
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {avatarError && (
+          <p className="profile-error" role="alert">
+            {avatarError}
+          </p>
+        )}
+
+        {/* Profile identity */}
 
         <div className="profile-identity">
-          <strong>{getDisplayName(user)}</strong>
+          <strong>{name || getDisplayName(user)}</strong>
+
           <span>{user.email || user.phone}</span>
         </div>
 
         {/* Backend authentication status */}
+
         <p
           className={`backend-auth-status ${
             backendUser.isSuccess
@@ -356,10 +726,12 @@ export default function ProfilePage() {
         </p>
 
         {/* Creator video library */}
+
         <section className="my-videos-section">
           <div className="my-videos-heading">
             <div>
               <p className="eyebrow">YOUR LIBRARY</p>
+
               <h2>Your videos</h2>
             </div>
 
@@ -367,11 +739,13 @@ export default function ProfilePage() {
           </div>
 
           {/* Initial loading */}
+
           {videosQuery.isLoading && (
             <div className="my-videos-state">Loading your videos...</div>
           )}
 
           {/* Loading error */}
+
           {videosQuery.isError && (
             <div className="my-videos-state error">
               Could not load your videos. Please try again.
@@ -379,6 +753,7 @@ export default function ProfilePage() {
           )}
 
           {/* Empty library */}
+
           {videosQuery.isSuccess && videos.length === 0 && (
             <div className="my-videos-empty">
               <FileVideo2 size={26} />
@@ -390,12 +765,14 @@ export default function ProfilePage() {
           )}
 
           {/* Video list */}
+
           {videosQuery.isSuccess && videos.length > 0 && (
             <>
               <div className="my-videos-list">
                 {videos.map((video) => (
                   <article className="my-video-row" key={video.video_id}>
                     {/* Thumbnail */}
+
                     <div className="my-video-icon">
                       {video.thumbnail_url ? (
                         <img src={video.thumbnail_url} alt={video.title} />
@@ -405,24 +782,29 @@ export default function ProfilePage() {
                     </div>
 
                     {/* Video information */}
+
                     <div className="my-video-details">
                       <strong>{video.title}</strong>
 
                       <span>
                         <strong>
                           {video.description || "No description provided"}
-                        </strong>{" "}
+                        </strong>
+
                         {" · "}
+
                         {formatFileSize(video.size_bytes)}
                       </span>
 
                       <small>
                         <CalendarDays size={12} />
+
                         {formatUploadDate(video.created_at)}
                       </small>
                     </div>
 
                     {/* Video status and actions */}
+
                     <div className="my-video-meta">
                       <span className={`video-status status-${video.status}`}>
                         {video.status === "uploaded" ||
@@ -436,6 +818,7 @@ export default function ProfilePage() {
                       </span>
 
                       {/* Draft / Published */}
+
                       <span className="video-visibility">
                         {video.visibility === "private" ? (
                           <LockKeyhole size={12} />
@@ -447,6 +830,7 @@ export default function ProfilePage() {
                       </span>
 
                       {/* Publish / Move to Draft */}
+
                       {video.status === "ready" && (
                         <Button
                           size="small"
@@ -468,6 +852,7 @@ export default function ProfilePage() {
                       )}
 
                       {/* Retry failed processing */}
+
                       {video.status === "failed" && (
                         <Button
                           size="small"
@@ -480,6 +865,7 @@ export default function ProfilePage() {
                       )}
 
                       {/* Delete video */}
+
                       {video.status !== "uploading" &&
                         video.status !== "processing" &&
                         video.status !== "uploaded" && (
@@ -501,6 +887,7 @@ export default function ProfilePage() {
               </div>
 
               {/* Infinite scroll sentinel */}
+
               {videosQuery.hasNextPage && (
                 <div
                   ref={loadMoreRef}
@@ -514,10 +901,14 @@ export default function ProfilePage() {
               )}
 
               {/* Next-page error */}
+
               {videosQuery.isFetchNextPageError && (
                 <div className="my-videos-state error">
                   Could not load more videos.
-                  <Button size="small" onClick={() => void fetchNextPage()}>
+                  <Button
+                    size="small"
+                    onClick={() => void fetchNextPage}
+                  >
                     Try again
                   </Button>
                 </div>
@@ -527,7 +918,8 @@ export default function ProfilePage() {
         </section>
 
         {/* Profile editing */}
-        <form className="profile-edit-form" onSubmit={saveProfile}>
+
+        <form className="profile-edit-form" onSubmit={handleSaveProfile}>
           <label className="form-field">
             <span>Display name</span>
 
@@ -538,10 +930,35 @@ export default function ProfilePage() {
                 setNotice("");
                 setError("");
               }}
+              placeholder="Enter your display name"
               required
               maxLength={80}
+              disabled={profileLoading}
             />
           </label>
+
+          <label className="form-field">
+            <span>About you</span>
+
+            <textarea
+              value={bio}
+              onChange={(event) => {
+                setBio(event.target.value);
+                setNotice("");
+                setError("");
+              }}
+              placeholder="Tell people a little about yourself..."
+              maxLength={300}
+              rows={4}
+              disabled={profileLoading}
+            />
+
+            <small className="bio-character-count">{bio.length}/300</small>
+          </label>
+
+          {profileLoading && (
+            <p className="profile-subtitle">Loading profile...</p>
+          )}
 
           {notice && (
             <p className="profile-success" role="status">
@@ -559,7 +976,9 @@ export default function ProfilePage() {
             <Button
               type="submit"
               variant="contained"
-              disabled={!hasNameChanged || !name.trim() || busy}
+              disabled={
+                !hasProfileChanged || !name.trim() || busy || profileLoading
+              }
             >
               {busy ? "Saving..." : "Save Profile"}
             </Button>
@@ -577,6 +996,7 @@ export default function ProfilePage() {
       </div>
 
       {/* Delete confirmation dialog */}
+
       <Dialog
         open={Boolean(selectedVideo)}
         onClose={() => {
