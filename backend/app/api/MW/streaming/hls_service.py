@@ -15,10 +15,8 @@ HLS_SEGMENT_SECONDS = 6
 
 HLS_PROCESSING_TIMEOUT_SECONDS = 1800
 
-# Target resolution and encoding configuration.
-#
-# We only generate resolutions supported by the source.
-# We never upscale a video.
+# Standard encoding profiles.
+# Only profiles supported by the source resolution are used.
 
 HLS_PROFILES = [
     {
@@ -127,16 +125,20 @@ def get_video_dimensions(
     dimensions = result.stdout.strip()
 
     try:
+
         width, height = map(
             int,
             dimensions.split("x"),
         )
+
     except (ValueError, TypeError) as exc:
+
         raise RuntimeError(
             "Could not determine source video dimensions."
         ) from exc
 
-    if width <= 0 or height <= 0:
+    if width < 2 or height < 2:
+
         raise RuntimeError(
             "Invalid source video dimensions."
         )
@@ -148,23 +150,80 @@ def get_video_dimensions(
 # PROFILE SELECTION
 # ---------------------------------------------------------
 
+def create_native_profile(
+    source_height: int,
+) -> dict:
+    """
+    Create a profile for videos smaller than 240p.
+
+    The source is never upscaled.
+    The output height is rounded down to an even number.
+    """
+
+    height = source_height - (source_height % 2)
+
+    if height < 2:
+        raise ValueError(
+            "Source video is too small to encode."
+        )
+
+    # Scale bitrate proportionally for low-resolution videos.
+    video_bitrate = max(
+        100,
+        round(height * 1.5),
+    )
+
+    maxrate = round(
+        video_bitrate * 1.25
+    )
+
+    bufsize = video_bitrate * 2
+
+    audio_bitrate = 64
+
+    bandwidth = (
+        maxrate + audio_bitrate * 1000
+    )
+
+    return {
+        "height": height,
+        "video_bitrate": f"{video_bitrate}k",
+        "maxrate": f"{maxrate}k",
+        "bufsize": f"{bufsize}k",
+        "audio_bitrate": f"{audio_bitrate}k",
+        "bandwidth": bandwidth,
+    }
+
+
 def get_supported_profiles(
     source_height: int,
 ) -> list[dict]:
+    """
+    Return all standard profiles supported by the source.
+
+    For videos below 240p, generate one native-resolution
+    profile instead of rejecting the video.
+    """
 
     profiles = [
-        profile
+        profile.copy()
         for profile in HLS_PROFILES
         if profile["height"] <= source_height
     ]
 
-    if not profiles:
-        raise ValueError(
-            "Source video resolution is too low "
-            "for the configured HLS profiles."
-        )
+    if profiles:
+        return profiles
 
-    return profiles
+    native_profile = create_native_profile(
+        source_height
+    )
+
+    logger.info(
+        "Using native-resolution HLS profile: %sp",
+        native_profile["height"],
+    )
+
+    return [native_profile]
 
 
 # ---------------------------------------------------------
@@ -204,10 +263,11 @@ def generate_variant(
         "-i",
         str(input_path),
 
-        # Select the first video and optional audio stream.
+        # Select the first video stream.
         "-map",
         "0:v:0",
 
+        # Audio is optional.
         "-map",
         "0:a:0?",
 
@@ -224,8 +284,10 @@ def generate_variant(
         "-pix_fmt",
         "yuv420p",
 
+        # Preserve aspect ratio.
+        # -2 ensures the calculated width is even.
         "-vf",
-        f"scale=-2:{height}",
+        f"scale=-2:{height}:flags=lanczos",
 
         "-b:v",
         profile["video_bitrate"],
@@ -325,12 +387,16 @@ def generate_master_playlist(
 
         height = profile["height"]
 
+        # Calculate width while preserving aspect ratio.
         scaled_width = round(
             source_width * height / source_height
         )
 
         # H.264 requires even dimensions.
-        scaled_width -= scaled_width % 2
+        scaled_width = max(
+            2,
+            scaled_width - (scaled_width % 2),
+        )
 
         bandwidth = profile["bandwidth"]
 
@@ -372,6 +438,11 @@ def generate_hls(
             f"Input video not found: {input_path}"
         )
 
+    if not input_path.is_file():
+        raise ValueError(
+            "Input video path is not a file."
+        )
+
     if input_path.stat().st_size == 0:
         raise ValueError(
             "Input video is empty."
@@ -387,15 +458,27 @@ def generate_hls(
         input_path.name,
     )
 
+    # ---------------------------------------------
+    # Read source dimensions.
+    # ---------------------------------------------
+
     source_width, source_height = get_video_dimensions(
         input_path
     )
+
+    # ---------------------------------------------
+    # Select supported profiles.
+    # ---------------------------------------------
 
     profiles = get_supported_profiles(
         source_height
     )
 
     generated_playlists = []
+
+    # ---------------------------------------------
+    # Generate each quality variant.
+    # ---------------------------------------------
 
     for profile in profiles:
 
@@ -409,12 +492,20 @@ def generate_hls(
             playlist
         )
 
+    # ---------------------------------------------
+    # Generate master playlist.
+    # ---------------------------------------------
+
     master_playlist = generate_master_playlist(
         output_dir=output_dir,
         profiles=profiles,
         source_width=source_width,
         source_height=source_height,
     )
+
+    # ---------------------------------------------
+    # Calculate output information.
+    # ---------------------------------------------
 
     segments = list(
         output_dir.rglob("*.ts")
