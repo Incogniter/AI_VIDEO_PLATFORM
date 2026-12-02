@@ -218,7 +218,6 @@
 .search-box {
   height: 40px;
   max-width: 580px;
-  min-width: 100%;
   flex: 1;
   display: flex;
   align-items: center;
