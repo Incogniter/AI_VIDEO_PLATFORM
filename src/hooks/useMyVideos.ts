@@ -2,7 +2,6 @@ import {
   useInfiniteQuery,
   useQuery,
   type InfiniteData,
-  type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 
 import {
@@ -21,9 +20,7 @@ const MY_VIDEOS_QUERY_KEY = ["my-videos"] as const;
 
 type MyVideosData = InfiniteData<VideoListResponse, number>;
 
-export function useMyVideos(
-  options: UseMyVideosOptions = {},
-): UseInfiniteQueryResult<MyVideosData, Error> {
+export function useMyVideos(options: UseMyVideosOptions = {}) {
   return useInfiniteQuery<
     VideoListResponse,
     Error,

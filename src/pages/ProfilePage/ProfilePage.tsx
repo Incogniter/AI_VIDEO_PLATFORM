@@ -99,14 +99,31 @@ export default function ProfilePage() {
   const [actionError, setActionError] = useState("");
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
-
   const isLoadingMoreRef = useRef(false);
 
- const videosQuery = useMyVideos({
-   enabled: Boolean(user) && !isAuthLoading,
- });
+  // --------------------------------------------------
+  // My videos query
+  // --------------------------------------------------
 
-const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const videosQuery = useMyVideos({
+    enabled: Boolean(user) && !isAuthLoading,
+  });
+
+  const {
+    data: videosData,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoading: isVideosLoading,
+    isError: isVideosError,
+    isSuccess: isVideosSuccess,
+    refetch: refetchVideos,
+  } = videosQuery;
+
+  const videos = videosData?.pages.flatMap((page) => page.items) ?? [];
+
   // --------------------------------------------------
   // Backend authentication status
   // --------------------------------------------------
@@ -429,7 +446,6 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
       );
     } finally {
       setAvatarBusy(false);
-
       event.target.value = "";
     }
   }
@@ -548,12 +564,7 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
   useEffect(() => {
     const sentinel = loadMoreRef.current;
 
-    if (
-      !sentinel ||
-      !videosQuery.hasNextPage ||
-      videosQuery.isFetching ||
-      videosQuery.isFetchNextPageError
-    ) {
+    if (!sentinel || !hasNextPage || isFetching || isFetchNextPageError) {
       return;
     }
 
@@ -562,8 +573,8 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
         if (
           !entry.isIntersecting ||
           isLoadingMoreRef.current ||
-          !videosQuery.hasNextPage ||
-          videosQuery.isFetching
+          !hasNextPage ||
+          isFetching
         ) {
           return;
         }
@@ -571,7 +582,7 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
         isLoadingMoreRef.current = true;
 
         try {
-          await videosQuery.fetchNextPage({
+          await fetchNextPage({
             cancelRefetch: false,
           });
         } catch (fetchError) {
@@ -592,12 +603,7 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
     return () => {
       observer.disconnect();
     };
-  }, [
-    videosQuery.hasNextPage,
-    videosQuery.isFetching,
-    videosQuery.isFetchNextPageError,
-    videosQuery.fetchNextPage,
-  ]);
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   // --------------------------------------------------
   // Authentication loading
@@ -745,17 +751,17 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
           {/* Initial loading */}
 
-          {videosQuery.isLoading && (
+          {isVideosLoading && (
             <div className="my-videos-state">Loading your videos...</div>
           )}
 
           {/* Initial loading error */}
 
-          {videosQuery.isError && (
+          {isVideosError && (
             <div className="my-videos-state error">
               <span>Could not load your videos.</span>
 
-              <Button size="small" onClick={() => void videosQuery.refetch()}>
+              <Button size="small" onClick={() => void refetchVideos()}>
                 Try again
               </Button>
             </div>
@@ -763,7 +769,7 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
           {/* Empty library */}
 
-          {videosQuery.isSuccess && videos.length === 0 && (
+          {isVideosSuccess && videos.length === 0 && (
             <div className="my-videos-empty">
               <FileVideo2 size={26} />
 
@@ -775,7 +781,7 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
           {/* Video list */}
 
-          {videosQuery.isSuccess && videos.length > 0 && (
+          {isVideosSuccess && videos.length > 0 && (
             <>
               <div className="my-videos-list">
                 {videos.map((video) => (
@@ -897,28 +903,30 @@ const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
               {/* Infinite scroll sentinel */}
 
-              {videosQuery.hasNextPage && (
+              {hasNextPage && (
                 <div
                   ref={loadMoreRef}
                   className="load-more-videos"
                   aria-live="polite"
                 >
-                  {videosQuery.isFetchingNextPage && (
-                    <span>Loading more videos...</span>
-                  )}
+                  {isFetchingNextPage && <span>Loading more videos...</span>}
                 </div>
               )}
 
               {/* Next-page error */}
 
-              {videosQuery && videosQuery.isFetchNextPageError && (
+              {isFetchNextPageError && (
                 <div className="my-videos-state error">
                   <span>Could not load more videos.</span>
 
                   <Button
                     size="small"
-                    disabled={videosQuery.isFetchingNextPage}
-                    onClick={() => void videosQuery.fetchNextPage()}
+                    disabled={isFetchingNextPage}
+                    onClick={() =>
+                      void fetchNextPage({
+                        cancelRefetch: false,
+                      })
+                    }
                   >
                     Try again
                   </Button>
