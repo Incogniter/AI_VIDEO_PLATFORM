@@ -3,7 +3,18 @@
   max-width: 1320px;
   margin: 0 auto;
 }
+.watch-metadata-edit {
+  display: flex;
+  align-items: center;
+  margin-top: 14px;
+}
 
+/* Keep the metadata editor usable on smaller screens. */
+@media (max-width: 768px) {
+  .watch-metadata-edit {
+    margin-top: 12px;
+  }
+}
 .watch-topline {
   display: flex;
   align-items: center;

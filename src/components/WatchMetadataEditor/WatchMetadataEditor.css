@@ -1,0 +1,92 @@
+.watch-edit-metadata-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid #303635;
+  border-radius: 8px;
+  background: #171c1a;
+  color: #dfe5dc;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.watch-metadata-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 70%);
+}
+
+.watch-metadata-dialog {
+  width: min(100%, 520px);
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  padding: 22px;
+  border: 1px solid #303635;
+  border-radius: 14px;
+  background: #141819;
+  color: #edf1e9;
+}
+
+.watch-metadata-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.watch-metadata-header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.watch-metadata-header button {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.watch-metadata-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b8c0b9;
+  font-size: 12px;
+}
+
+.watch-metadata-dialog input,
+.watch-metadata-dialog textarea {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #303635;
+  border-radius: 8px;
+  outline: none;
+  background: #0e1211;
+  color: #fff;
+  font: inherit;
+}
+
+.watch-metadata-dialog input:focus,
+.watch-metadata-dialog textarea:focus {
+  border-color: #829b5a;
+}
+
+.watch-metadata-dialog > button[type="submit"] {
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--lime);
+  color: #171b12;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.watch-metadata-dialog > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

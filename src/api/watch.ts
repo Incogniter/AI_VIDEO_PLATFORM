@@ -31,9 +31,7 @@ export type WatchComment = {
   user_id: string;
   parent_id: string | null;
   content: string;
-  body: string;
   display_name: string | null;
-  author: string | null;
   avatar_url: string | null;
   reply_count?: number;
   created_at: string;
@@ -50,8 +48,8 @@ export type CommentReactionSummary = {
 export type WatchNotification = {
   id: string;
   actor_id: string | null;
-  actor_name?: string | null;
-  actor_avatar?: string | null;
+  actor_name: string | null;
+  actor_avatar: string | null;
   video_id: string | null;
   comment_id: string | null;
   type: string;
@@ -61,11 +59,16 @@ export type WatchNotification = {
   read_at?: string | null;
 };
 
+export type PaginatedComments = {
+  items: WatchComment[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 const WATCH = "/watch";
 
-// =========================================================
 // VIDEO METADATA
-// =========================================================
 
 export async function updateVideoMetadata(
   videoId: string,
@@ -82,9 +85,7 @@ export async function updateVideoMetadata(
   return data;
 }
 
-// =========================================================
 // RESUME PLAYBACK
-// =========================================================
 
 export async function getVideoProgress(videoId: string) {
   const { data } = await apiClient.get<VideoProgress>(
@@ -96,7 +97,7 @@ export async function getVideoProgress(videoId: string) {
 
 export async function saveVideoProgress(
   videoId: string,
-  payload: VideoProgress,
+  payload: Omit<VideoProgress, "video_id" | "updated_at">,
 ) {
   const { data } = await apiClient.put<VideoProgress>(
     `${WATCH}/videos/${videoId}/progress`,
@@ -106,9 +107,7 @@ export async function saveVideoProgress(
   return data;
 }
 
-// =========================================================
 // SUBSCRIPTIONS
-// =========================================================
 
 export async function getSubscription(creatorId: string) {
   const { data } = await apiClient.get<SubscriptionSummary>(
@@ -134,9 +133,7 @@ export async function unsubscribeFromCreator(creatorId: string) {
   return data;
 }
 
-// =========================================================
 // VIDEO REACTIONS
-// =========================================================
 
 export async function getVideoReactions(videoId: string) {
   const { data } = await apiClient.get<VideoReactionSummary>(
@@ -166,40 +163,39 @@ export async function removeVideoReaction(videoId: string) {
   return data;
 }
 
-// =========================================================
 // COMMENTS
-// =========================================================
 
-export async function getComments(videoId: string) {
-  const { data } = await apiClient.get<{
-    items: WatchComment[];
-    total: number;
-    limit: number;
-    offset: number;
-  }>(`${WATCH}/videos/${videoId}/comments`);
+export async function getComments(videoId: string, limit = 50, offset = 0) {
+  const { data } = await apiClient.get<PaginatedComments>(
+    `${WATCH}/videos/${videoId}/comments`,
+    {
+      params: { limit, offset },
+    },
+  );
 
   return data;
 }
 
-export async function getReplies(commentId: string) {
-  const { data } = await apiClient.get<{
-    items: WatchComment[];
-    limit: number;
-    offset: number;
-  }>(`${WATCH}/comments/${commentId}/replies`);
+export async function getReplies(commentId: string, limit = 50, offset = 0) {
+  const { data } = await apiClient.get<PaginatedComments>(
+    `${WATCH}/comments/${commentId}/replies`,
+    {
+      params: { limit, offset },
+    },
+  );
 
   return data;
 }
 
 export async function createComment(
   videoId: string,
-  body: string,
+  content: string,
   parentId?: string | null,
 ) {
   const { data } = await apiClient.post<WatchComment>(
     `${WATCH}/videos/${videoId}/comments`,
     {
-      content: body,
+      content,
       parent_id: parentId ?? null,
     },
   );
@@ -208,16 +204,12 @@ export async function createComment(
 }
 
 export async function deleteComment(commentId: string) {
-  const { data } = await apiClient.delete(
-    `${WATCH}/comments/${commentId}`,
-  );
+  const { data } = await apiClient.delete(`${WATCH}/comments/${commentId}`);
 
   return data;
 }
 
-// =========================================================
 // COMMENT REACTIONS
-// =========================================================
 
 export async function getCommentReactions(commentId: string) {
   const { data } = await apiClient.get<CommentReactionSummary>(
@@ -247,17 +239,26 @@ export async function removeCommentReaction(commentId: string) {
   return data;
 }
 
-// =========================================================
 // NOTIFICATIONS
-// =========================================================
 
-export async function getNotifications() {
+export async function getNotifications(
+  limit = 20,
+  offset = 0,
+  unreadOnly = false,
+) {
   const { data } = await apiClient.get<{
     items: WatchNotification[];
+    total: number;
     unread_count: number;
     limit: number;
     offset: number;
-  }>(`${WATCH}/notifications`);
+  }>(`${WATCH}/notifications`, {
+    params: {
+      limit,
+      offset,
+      unread_only: unreadOnly,
+    },
+  });
 
   return data;
 }
@@ -271,9 +272,7 @@ export async function markNotificationRead(notificationId: string) {
 }
 
 export async function markAllNotificationsRead() {
-  const { data } = await apiClient.patch(
-    `${WATCH}/notifications/read-all`,
-  );
+  const { data } = await apiClient.patch(`${WATCH}/notifications/read-all`);
 
   return data;
 }
