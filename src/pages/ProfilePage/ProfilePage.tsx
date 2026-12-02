@@ -84,7 +84,6 @@ export default function ProfilePage() {
 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-
   const [avatarError, setAvatarError] = useState("");
 
   const [busy, setBusy] = useState(false);
@@ -101,9 +100,11 @@ export default function ProfilePage() {
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  const videosQuery = useMyVideos();
-    const fetchNextPage = videosQuery.fetchNextPage;
+  const isLoadingMoreRef = useRef(false);
 
+  const videosQuery = useMyVideos({
+    enabled: Boolean(user) && !isAuthLoading,
+  });
 
   const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -113,8 +114,11 @@ export default function ProfilePage() {
 
   const backendUser = useQuery({
     queryKey: ["auth", "me", user?.id],
+
     queryFn: getCurrentBackendUser,
-    enabled: Boolean(user),
+
+    enabled: Boolean(user) && !isAuthLoading,
+
     retry: false,
   });
 
@@ -136,14 +140,17 @@ export default function ProfilePage() {
     let active = true;
 
     async function loadUserProfile() {
-      if (!user) {
+      if (!user?.id) {
         setName("");
         setInitialName("");
+
         setBio("");
         setInitialBio("");
+
         setAvatarUrl(null);
 
         setProfileLoading(false);
+
         return;
       }
 
@@ -153,7 +160,6 @@ export default function ProfilePage() {
       setError("");
       setAvatarError("");
 
-      // Initialize from Supabase Auth metadata first.
       const authDisplayName = getDisplayName(user);
 
       setName(authDisplayName);
@@ -177,9 +183,9 @@ export default function ProfilePage() {
 
           setAvatarUrl(profile.avatar_url ?? null);
         } else {
-          // No public profile record exists yet.
           setBio("");
           setInitialBio("");
+
           setAvatarUrl(null);
         }
       } catch {
@@ -324,10 +330,8 @@ export default function ProfilePage() {
     setError("");
 
     try {
-      // Update Supabase Auth metadata.
       await updateDisplayName(trimmedName);
 
-      // Save public profile data.
       await persistProfile({
         id: user.id,
         display_name: trimmedName,
@@ -362,6 +366,7 @@ export default function ProfilePage() {
     if (!file || !user || avatarBusy) return;
 
     setAvatarBusy(true);
+
     setAvatarError("");
     setNotice("");
     setError("");
@@ -375,17 +380,14 @@ export default function ProfilePage() {
 
       const previousAvatarUrl = avatarUrl;
 
-      // Upload the new image.
       uploadedAvatarUrl = await uploadProfileAvatar(user.id, file);
 
-      // Ensure a profile record exists.
       await persistProfile({
         id: user.id,
         display_name: name.trim() || getDisplayName(user),
         bio: bio.trim(),
       });
 
-      // Update the avatar URL in the profile record.
       const { error: updateError } = await supabase
         .from("profiles")
         .update({
@@ -397,16 +399,12 @@ export default function ProfilePage() {
         throw updateError;
       }
 
-      // Update UI after the database update succeeds.
       setAvatarUrl(uploadedAvatarUrl);
 
-      // Remove the previous uploaded image after replacement.
       if (previousAvatarUrl) {
         try {
           await deleteProfileAvatar(previousAvatarUrl, user.id);
         } catch {
-          // The new avatar is already saved.
-          // Failure to remove an old image should not undo the update.
           console.warn("Could not remove the previous avatar.");
         }
       }
@@ -417,7 +415,6 @@ export default function ProfilePage() {
 
       setNotice("Profile picture updated.");
     } catch (uploadError) {
-      // Clean up the newly uploaded image if saving failed.
       if (uploadedAvatarUrl) {
         try {
           await deleteProfileAvatar(uploadedAvatarUrl, user.id);
@@ -434,7 +431,6 @@ export default function ProfilePage() {
     } finally {
       setAvatarBusy(false);
 
-      // Allow selecting the same file again.
       event.target.value = "";
     }
   }
@@ -447,6 +443,7 @@ export default function ProfilePage() {
     if (!user || !avatarUrl || avatarBusy) return;
 
     setAvatarBusy(true);
+
     setAvatarError("");
     setNotice("");
 
@@ -455,7 +452,8 @@ export default function ProfilePage() {
         throw new Error("Supabase is not configured.");
       }
 
-      // First remove the reference from the database.
+      const previousAvatarUrl = avatarUrl;
+
       const { error: updateError } = await supabase
         .from("profiles")
         .update({
@@ -467,16 +465,11 @@ export default function ProfilePage() {
         throw updateError;
       }
 
-      const previousAvatarUrl = avatarUrl;
-
       setAvatarUrl(null);
 
-      // Then remove the actual file.
       try {
         await deleteProfileAvatar(previousAvatarUrl, user.id);
       } catch {
-        // Profile is already updated. A leftover storage object
-        // can be cleaned up later without blocking the user.
         console.warn("Could not remove the previous avatar file.");
       }
 
@@ -559,26 +552,38 @@ export default function ProfilePage() {
     if (
       !sentinel ||
       !videosQuery.hasNextPage ||
-      videosQuery.isFetchingNextPage
+      videosQuery.isFetching ||
+      videosQuery.isFetchNextPageError
     ) {
       return;
     }
 
     const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-
+      async ([entry]) => {
         if (
-          entry.isIntersecting &&
-          videosQuery.hasNextPage &&
-          !videosQuery.isFetchingNextPage
+          !entry.isIntersecting ||
+          isLoadingMoreRef.current ||
+          !videosQuery.hasNextPage ||
+          videosQuery.isFetching
         ) {
-          void videosQuery.fetchNextPage();
+          return;
+        }
+
+        isLoadingMoreRef.current = true;
+
+        try {
+          await videosQuery.fetchNextPage({
+            cancelRefetch: false,
+          });
+        } catch (fetchError) {
+          console.error("Could not load the next video page:", fetchError);
+        } finally {
+          isLoadingMoreRef.current = false;
         }
       },
       {
         root: null,
-        rootMargin: "200px",
+        rootMargin: "300px",
         threshold: 0,
       },
     );
@@ -590,7 +595,8 @@ export default function ProfilePage() {
     };
   }, [
     videosQuery.hasNextPage,
-    videosQuery.isFetchingNextPage,
+    videosQuery.isFetching,
+    videosQuery.isFetchNextPageError,
     videosQuery.fetchNextPage,
   ]);
 
@@ -744,11 +750,15 @@ export default function ProfilePage() {
             <div className="my-videos-state">Loading your videos...</div>
           )}
 
-          {/* Loading error */}
+          {/* Initial loading error */}
 
           {videosQuery.isError && (
             <div className="my-videos-state error">
-              Could not load your videos. Please try again.
+              <span>Could not load your videos.</span>
+
+              <Button size="small" onClick={() => void videosQuery.refetch()}>
+                Try again
+              </Button>
             </div>
           )}
 
@@ -904,10 +914,16 @@ export default function ProfilePage() {
 
               {videosQuery.isFetchNextPageError && (
                 <div className="my-videos-state error">
-                  Could not load more videos.
+                  <span>Could not load more videos.</span>
+
                   <Button
                     size="small"
-                    onClick={() => void fetchNextPage}
+                    disabled={videosQuery.isFetchingNextPage}
+                    onClick={() =>
+                      void videosQuery.fetchNextPage({
+                        cancelRefetch: false,
+                      })
+                    }
                   >
                     Try again
                   </Button>
