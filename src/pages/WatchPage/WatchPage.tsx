@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, FileVideo, MoreHorizontal } from "lucide-react";
 
-import { useVideos } from "../../hooks/useVideos";
+import { useVideos, useVideo } from "../../hooks/useVideos";
+
 import { formatRelativeAge } from "../../utils/formatRelativeAge";
 
 import VideoPlayer from "../../components/VideoPlayer/VideoPlayer";
@@ -15,14 +16,14 @@ import "./WatchPage.css";
 export default function WatchPage() {
   const { videoId = "" } = useParams<{ videoId: string }>();
 
+  const { data: video, isLoading, isError } = useVideo(videoId);
+
   const videosQuery = useVideos("");
 
   const videos = useMemo(
     () => videosQuery.data?.pages.flatMap((page) => page.items) ?? [],
     [videosQuery.data],
   );
-
-  const video = videos.find((item) => item.video_id === videoId);
 
   const relatedVideos = videos
     .filter(
@@ -33,7 +34,7 @@ export default function WatchPage() {
     )
     .slice(0, 5);
 
-  if (videosQuery.isLoading) {
+  if (isLoading) {
     return (
       <div className="watch-state">
         <span className="watch-state-spinner" />
@@ -42,16 +43,16 @@ export default function WatchPage() {
     );
   }
 
-  if (!video) {
+  if (isError || !video) {
     return (
       <div className="watch-state watch-not-found">
         <FileVideo size={30} />
 
-        <h1>Video not found</h1>
+        <h1>Video unavailable</h1>
 
         <p>
-          This video may be unavailable or not included in the public library
-          yet.
+          This video may have been removed, is still processing, or you may not
+          have permission to watch it.
         </p>
 
         <Link to="/explore">
@@ -81,7 +82,12 @@ export default function WatchPage() {
 
       <div className="watch-layout">
         <main className="watch-main">
-          <VideoPlayer title={video.title} thumbnailUrl={video.thumbnail_url} />
+          <VideoPlayer
+            title={video.title}
+            thumbnailUrl={video.thumbnail_url}
+            videoUrl={video.video_url}
+            mimeType={video.mime_type}
+          />
 
           <div className="watch-video-heading">
             <div className="watch-video-tags">
@@ -97,7 +103,9 @@ export default function WatchPage() {
 
             <div className="watch-video-meta">
               {formatRelativeAge(video.created_at)}
+
               <span>·</span>
+
               {video.duration_seconds
                 ? `${Math.floor(video.duration_seconds / 60)} min`
                 : "Duration unavailable"}

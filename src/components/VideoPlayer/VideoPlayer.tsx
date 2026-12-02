@@ -1,76 +1,58 @@
 import { useState } from "react";
-import { Maximize2, Pause, Play, Settings, Volume2 } from "lucide-react";
+import { FileVideo } from "lucide-react";
 
 import "./VideoPlayer.css";
 
 type Props = {
   title: string;
   thumbnailUrl?: string | null;
+  videoUrl?: string | null;
+  mimeType?: string | null;
 };
 
-export default function VideoPlayer({ title, thumbnailUrl }: Props) {
-  const [playing, setPlaying] = useState(false);
+export default function VideoPlayer({
+  title,
+  thumbnailUrl,
+  videoUrl,
+  mimeType,
+}: Props) {
+  const [hasError, setHasError] = useState(false);
+
+  if (!videoUrl || hasError) {
+    return (
+      <div className="watch-player watch-player-unavailable">
+        <FileVideo size={38} />
+
+        <strong>
+          {hasError
+            ? "Unable to play this video"
+            : "Video playback unavailable"}
+        </strong>
+
+        <span>
+          {hasError
+            ? "The video could not be loaded. Please try again."
+            : "The playback URL is not available yet."}
+        </span>
+      </div>
+    );
+  }
 
   return (
-    <div
-      className="watch-player"
-      aria-label={`Video player preview for ${title}`}
-    >
-      {thumbnailUrl ? (
-        <img className="watch-player-poster" src={thumbnailUrl} alt="" />
-      ) : (
-        <div className="watch-player-art">
-          <span className="watch-player-mark">S</span>
-          <span>VIDEO PREVIEW</span>
-        </div>
-      )}
-
-      <div className="watch-player-shade" />
-
-      <button
-        type="button"
-        className="watch-player-center"
-        aria-label={playing ? "Pause preview" : "Play preview"}
-        onClick={() => setPlaying((value) => !value)}
+    <div className="watch-player">
+      <video
+        className="watch-player-video"
+        controls
+        playsInline
+        preload="metadata"
+        poster={thumbnailUrl || undefined}
+        aria-label={title}
+        onError={() => setHasError(true)}
+        onLoadedData={() => setHasError(false)}
       >
-        {playing ? (
-          <Pause size={27} fill="currentColor" />
-        ) : (
-          <Play size={27} fill="currentColor" />
-        )}
-      </button>
-
-      <div className="watch-player-controls">
-        <button
-          type="button"
-          aria-label={playing ? "Pause" : "Play"}
-          onClick={() => setPlaying((value) => !value)}
-        >
-          {playing ? <Pause size={18} /> : <Play size={18} />}
-        </button>
-
-        <span className="watch-player-time">00:00 / 00:00</span>
-
-        <div className="watch-player-progress">
-          <span />
-        </div>
-
-        <button type="button" aria-label="Volume">
-          <Volume2 size={18} />
-        </button>
-
-        <button type="button" aria-label="Settings">
-          <Settings size={18} />
-        </button>
-
-        <button type="button" aria-label="Fullscreen">
-          <Maximize2 size={18} />
-        </button>
-      </div>
-
-      <span className="watch-player-notice">
-        Playback will be available soon
-      </span>
+        <source src={videoUrl} type={mimeType || "video/mp4"} />
+        Your browser does not support HTML5 video playback.
+      </video>
     </div>
   );
 }

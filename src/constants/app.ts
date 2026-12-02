@@ -33,6 +33,7 @@ export const API_ROUTES = {
     `/videos/${encodeURIComponent(videoId)}/retry`,
   myRecentlyPublishedVideo: "/videos/mine/published",
   publicVideos: "/videos/public",
+  videoDetail: (videoId: string) => `/videos/${encodeURIComponent(videoId)}`,
 } as const;
 export const DEVICE_LOGIN = { channelPrefix: 'device-login:' } as const
 export const AUTH_CALLBACK_COPY = {

@@ -1,5 +1,5 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { getPublicVideos } from "../api/videos";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getPublicVideos, getVideoById } from "../api/videos";
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +18,20 @@ export function useVideos(search = "") {
     },
 
     staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useVideo(videoId: string) {
+  return useQuery({
+    queryKey: ["video", videoId],
+
+    queryFn: () => getVideoById(videoId),
+
+    enabled: Boolean(videoId),
+
+    staleTime: 60_000,
+
     retry: 1,
   });
 }

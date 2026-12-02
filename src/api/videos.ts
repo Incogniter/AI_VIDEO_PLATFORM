@@ -112,3 +112,10 @@ export async function getPublicVideos(
 
   return response.data;
 }
+export async function getVideoById(videoId: string): Promise<VideoSummary> {
+  const response = await apiClient.get<VideoSummary>(
+    API_ROUTES.videoDetail(videoId),
+  );
+
+  return response.data;
+}
