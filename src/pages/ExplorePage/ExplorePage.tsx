@@ -35,8 +35,7 @@ export default function ExplorePage() {
   const normalizedQuery = query.toLowerCase();
 
   // Fetch public videos from all users.
-  const videosQuery = useVideos();
-
+const videosQuery = useVideos(query);
   const videos =
     videosQuery.data?.pages
       .flatMap((page) => page.items)

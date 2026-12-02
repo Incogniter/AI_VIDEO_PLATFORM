@@ -1,13 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { getVideos } from "../api/videos";
+import { getPublicVideos } from "../api/videos";
 
 const PAGE_SIZE = 20;
 
-export function useVideos() {
+export function useVideos(search = "") {
   return useInfiniteQuery({
-    queryKey: ["videos"],
+    queryKey: ["videos", "public", search],
 
-    queryFn: ({ pageParam }) => getVideos(PAGE_SIZE, pageParam),
+    queryFn: ({ pageParam }) => getPublicVideos(PAGE_SIZE, pageParam, search),
 
     initialPageParam: 0,
 
@@ -17,7 +17,7 @@ export function useVideos() {
       return nextOffset < lastPage.total ? nextOffset : undefined;
     },
 
-    staleTime: 10_000,
-    retry: false,
+    staleTime: 30_000,
+    retry: 1,
   });
 }

@@ -93,3 +93,22 @@ export async function retryVideoProcessing(videoId: string) {
 
   return response.data;
 }
+
+export async function getPublicVideos(
+  limit = 20,
+  offset = 0,
+  search?: string,
+): Promise<VideoListResponse> {
+  const response = await apiClient.get<VideoListResponse>(
+    API_ROUTES.publicVideos,
+    {
+      params: {
+        limit,
+        offset,
+        ...(search?.trim() ? { search: search.trim() } : {}),
+      },
+    },
+  );
+
+  return response.data;
+}

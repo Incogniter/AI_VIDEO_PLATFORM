@@ -1,16 +1,23 @@
+/* =========================================
+   PROFILE PAGE
+========================================= */
+
 .profile-page {
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   padding-top: 8px;
+  box-sizing: border-box;
 }
 
-.profile-page>.eyebrow {
+.profile-page > .eyebrow {
   margin: 0 0 9px;
 }
 
 .profile-page h1 {
   margin: 0;
   font: 700 26px Manrope, sans-serif;
-  letter-spacing: -.8px;
+  letter-spacing: -0.8px;
 }
 
 .profile-subtitle {
@@ -20,17 +27,99 @@
   line-height: 1.6;
 }
 
+/* =========================================
+   PROFILE CARD
+========================================= */
+
 .profile-card {
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   padding: 22px;
   border: 1px solid #292e2f;
   border-radius: 15px;
   background: #121416;
+  box-sizing: border-box;
 }
 
+/* =========================================
+   AVATAR EDITOR
+========================================= */
+
+.profile-avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+}
+
+/* Avatar action container */
+
+.profile-avatar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+/* Upload button */
+
+.avatar-upload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 8px 12px;
+  border: 1px solid #3a4335;
+  border-radius: 8px;
+  background: #20271b;
+  color: var(--lime);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.avatar-upload-button:hover {
+  background: #2a3421;
+  border-color: var(--lime);
+}
+
+.avatar-upload-button:active {
+  transform: scale(0.97);
+}
+
+.avatar-upload-button.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.avatar-upload-button svg {
+  flex-shrink: 0;
+}
+
+/* Avatar remove button */
+
+.profile-avatar-actions .MuiButton-root {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 10px;
+  text-transform: none;
+}
+
+/* =========================================
+   PROFILE IDENTITY
+========================================= */
+
 .profile-identity {
-  margin: -45px 14px 13px 49px;
-  min-height: 58px;
+  margin: 14px 0 13px;
+  min-height: 42px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -38,18 +127,26 @@
 }
 
 .profile-identity strong {
+  color: var(--text);
   font-size: 13px;
+  font-weight: 700;
 }
 
 .profile-identity span {
   color: var(--muted);
   font-size: 10px;
+  overflow-wrap: anywhere;
 }
+
+/* =========================================
+   BACKEND AUTH STATUS
+========================================= */
 
 .backend-auth-status {
   margin: 0;
   color: #909794;
   font-size: 10px;
+  line-height: 1.5;
 }
 
 .backend-auth-status.verified {
@@ -60,25 +157,36 @@
   color: #e9a096;
 }
 
+/* =========================================
+   PROFILE EDIT FORM
+========================================= */
+
 .profile-edit-form {
   display: grid;
-  gap: 13px;
+  gap: 15px;
   margin-top: 27px;
+  padding-top: 22px;
+  border-top: 1px solid #292e2f;
 }
 
 .profile-edit-form .form-field {
+  position: relative;
   display: grid;
   gap: 7px;
+  min-width: 0;
 }
 
-.profile-edit-form .form-field>span {
+.profile-edit-form .form-field > span {
   color: #d4d8d3;
   font-size: 11px;
   font-weight: 650;
 }
 
+/* Display name input */
+
 .profile-edit-form input {
   width: 100%;
+  min-width: 0;
   padding: 11px 12px;
   border: 1px solid #323738;
   border-radius: 8px;
@@ -87,11 +195,94 @@
   color: var(--text);
   font: inherit;
   font-size: 12px;
+  box-sizing: border-box;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
 }
+
+.profile-edit-form input:hover {
+  border-color: #505b55;
+}
+
+.profile-edit-form input:focus {
+  border-color: var(--lime);
+  background: #111512;
+}
+
+.profile-edit-form input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Bio textarea */
+
+.profile-edit-form textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 100px;
+  padding: 12px;
+  border: 1px solid #323738;
+  border-radius: 8px;
+  outline: none;
+  resize: vertical;
+  background: #0e1011;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  box-sizing: border-box;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.profile-edit-form textarea:hover {
+  border-color: #505b55;
+}
+
+.profile-edit-form textarea:focus {
+  border-color: var(--lime);
+  background: #111512;
+}
+
+.profile-edit-form textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-edit-form input::placeholder,
+.profile-edit-form textarea::placeholder {
+  color: #707875;
+  opacity: 1;
+}
+
+/* Bio character count */
+
+.bio-character-count {
+  justify-self: end;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+/* =========================================
+   PROFILE ACTIONS
+========================================= */
 
 .profile-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
+}
+
+.profile-actions .MuiButton-root {
+  min-height: 36px;
+  padding: 7px 15px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: none;
 }
 
 .profile-actions .MuiButton-contained {
@@ -99,10 +290,28 @@
   background: var(--lime);
 }
 
+.profile-actions .MuiButton-contained:hover {
+  background: #c8f56c;
+}
+
+.profile-actions .MuiButton-contained:disabled {
+  color: #777d70;
+  background: #343a30;
+}
+
+.profile-actions .MuiButton-text {
+  color: var(--muted);
+}
+
+/* =========================================
+   PROFILE FEEDBACK
+========================================= */
+
 .profile-success,
 .profile-error {
   margin: 0;
   font-size: 10px;
+  line-height: 1.5;
 }
 
 .profile-success {
@@ -113,14 +322,22 @@
   color: #ffaaa4;
 }
 
+/* =========================================
+   MY VIDEOS SECTION
+========================================= */
+
 .my-videos-section {
+  min-width: 0;
   margin-top: 34px;
+  padding-top: 23px;
+  border-top: 1px solid #292e2f;
 }
 
 .my-videos-heading {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 12px;
   margin-bottom: 15px;
 }
 
@@ -136,22 +353,40 @@
 .my-videos-heading > span {
   color: var(--muted);
   font-size: 10px;
+  white-space: nowrap;
 }
+
+/* =========================================
+   VIDEO LIST
+========================================= */
 
 .my-videos-list {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 
 .my-video-row {
   display: flex;
   align-items: center;
   gap: 13px;
+  min-width: 0;
   padding: 14px;
   border: 1px solid #292e2f;
   border-radius: 11px;
   background: #121416;
+  box-sizing: border-box;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
 }
+
+.my-video-row:hover {
+  border-color: #414b43;
+  background: #151918;
+}
+
+/* Thumbnail */
 
 .my-video-icon {
   width: 120px;
@@ -164,6 +399,7 @@
   color: var(--lime);
   background: #242c1c;
 }
+
 .my-video-icon img {
   display: block;
   width: 100%;
@@ -172,6 +408,8 @@
   object-position: center;
 }
 
+/* Video details */
+
 .my-video-details {
   min-width: 0;
   flex: 1;
@@ -179,14 +417,29 @@
   gap: 5px;
 }
 
-.my-video-details strong {
+.my-video-details > strong {
   overflow: hidden;
+  color: var(--text);
   font-size: 12px;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.my-video-details span,
+.my-video-details > span {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-video-details > span strong {
+  font-size: inherit;
+  font-weight: 500;
+}
+
 .my-video-details small {
   display: flex;
   align-items: center;
@@ -195,10 +448,15 @@
   font-size: 10px;
 }
 
+/* =========================================
+   VIDEO STATUS AND ACTIONS
+========================================= */
+
 .my-video-meta {
   display: grid;
   justify-items: end;
   gap: 7px;
+  flex-shrink: 0;
 }
 
 .video-status,
@@ -224,11 +482,31 @@
 
 .video-status.status-failed {
   color: #ffaaa4;
+  background: #382421;
 }
 
 .video-visibility {
   color: var(--muted);
 }
+
+/* Video action buttons */
+
+.my-video-meta .MuiButton-root {
+  min-height: 27px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 9px;
+  text-transform: none;
+}
+
+.my-video-meta .MuiButton-startIcon {
+  margin-right: 4px;
+  margin-left: 0;
+}
+
+/* =========================================
+   VIDEO EMPTY / LOADING STATES
+========================================= */
 
 .my-videos-state,
 .my-videos-empty {
@@ -243,6 +521,8 @@
   border-radius: 11px;
   color: var(--muted);
   font-size: 11px;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .my-videos-empty svg {
@@ -251,19 +531,124 @@
 
 .my-videos-empty strong {
   color: var(--text);
+  font-size: 12px;
 }
 
 .my-videos-state.error {
   color: #ffaaa4;
 }
 
-@media (max-width: 600px) {
+/* =========================================
+   INFINITE SCROLL
+========================================= */
+
+.load-more-videos {
+  min-height: 35px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* =========================================
+   DIALOG
+========================================= */
+
+.MuiDialog-paper {
+  border: 1px solid #343a38;
+  border-radius: 13px !important;
+  background: #121416 !important;
+  color: var(--text) !important;
+}
+
+.MuiDialogTitle-root {
+  font-family: Manrope, sans-serif !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+}
+
+.MuiDialogContent-root {
+  color: #c0c8c2 !important;
+  font-size: 12px !important;
+  line-height: 1.7 !important;
+}
+
+.MuiDialogActions-root .MuiButton-root {
+  font-size: 11px;
+  text-transform: none;
+}
+
+/* =========================================
+   TABLET
+========================================= */
+
+@media (max-width: 900px) {
+  .profile-card {
+    padding: 19px;
+  }
+
   .my-video-row {
+    gap: 10px;
+  }
+
+  .my-video-icon {
+    width: 105px;
+    height: 60px;
+    flex-basis: 105px;
+  }
+}
+
+/* =========================================
+   MOBILE
+========================================= */
+
+@media (max-width: 600px) {
+  .profile-page h1 {
+    font-size: 23px;
+  }
+
+  .profile-card {
+    padding: 15px;
+    border-radius: 12px;
+  }
+
+  .profile-avatar-editor {
+    align-items: flex-start;
+    gap: 11px;
+  }
+
+  .profile-avatar-actions {
+    gap: 6px;
+  }
+
+  .avatar-upload-button {
+    min-height: 32px;
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+
+  .profile-identity {
+    margin-top: 12px;
+  }
+
+  .profile-edit-form {
+    margin-top: 23px;
+    padding-top: 19px;
+  }
+
+  .my-videos-section {
+    margin-top: 27px;
+    padding-top: 19px;
+  }
+
+  .my-video-row {
+    align-items: flex-start;
     gap: 9px;
     padding: 11px;
   }
 
-   .my-video-icon {
+  .my-video-icon {
     width: 96px;
     height: 54px;
     flex: 0 0 96px;
@@ -274,5 +659,79 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .my-video-details {
+    padding-top: 2px;
+  }
+
+  .my-video-details > strong {
+    font-size: 11px;
+  }
+
+  .my-video-details > span,
+  .my-video-details small {
+    font-size: 9px;
+  }
+
+  .my-video-meta {
+    gap: 6px;
+  }
+
+  .my-video-meta .MuiButton-root {
+    min-height: 25px;
+    padding: 2px 6px;
+    font-size: 8px;
+  }
+
+  .video-status,
+  .video-visibility {
+    font-size: 8px;
+  }
+
+  .profile-actions {
+    width: 100%;
+  }
+}
+
+/* =========================================
+   SMALL MOBILE
+========================================= */
+
+@media (max-width: 400px) {
+  .profile-card {
+    padding: 12px;
+  }
+
+  .profile-avatar-editor {
+    flex-wrap: wrap;
+  }
+
+  .my-video-row {
+    flex-wrap: wrap;
+  }
+
+  .my-video-icon {
+    width: 90px;
+    height: 51px;
+    flex-basis: 90px;
+  }
+
+  .my-video-details {
+    flex: 1;
+  }
+
+  .my-video-meta {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    padding-top: 7px;
+    border-top: 1px solid #292e2f;
+  }
+
+  .profile-actions .MuiButton-root {
+    flex: 1;
   }
 }
