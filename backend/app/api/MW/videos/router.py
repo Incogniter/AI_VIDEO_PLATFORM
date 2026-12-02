@@ -7,6 +7,7 @@ from fastapi import (
     Depends,
     Query,
     status,
+    Response,
 )
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -28,7 +29,10 @@ from app.api.MW.videos.service import (
     get_public_videos,
     get_video_detail,
 )
-
+from app.api.MW.streaming.playback import (
+    get_hls_master_playlist,
+    get_hls_variant_playlist,
+)
 from app.db.session import get_db
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
@@ -291,4 +295,55 @@ def get_video_detail_endpoint(
         db=db,
         video_id=video_id,
         user=user,
+    )
+
+@router.get(
+    "/{video_id}/hls/master.m3u8",
+)
+def get_video_hls_master(
+    video_id: UUID,
+    db: Session = Depends(get_db),
+    user: dict | None = Depends(get_optional_current_user),
+):
+
+    playlist = get_hls_master_playlist(
+        db=db,
+        video_id=video_id,
+        user=user,
+    )
+
+    return Response(
+        content=playlist,
+        media_type="application/vnd.apple.mpegurl",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/{video_id}/hls/{variant}/index.m3u8",
+)
+def get_video_hls_variant(
+    video_id: UUID,
+    variant: str,
+    db: Session = Depends(get_db),
+    user: dict | None = Depends(get_optional_current_user),
+):
+
+    playlist = get_hls_variant_playlist(
+        db=db,
+        video_id=video_id,
+        variant=variant,
+        user=user,
+    )
+
+    return Response(
+        content=playlist,
+        media_type="application/vnd.apple.mpegurl",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
