@@ -17,7 +17,11 @@ from app.api.MW.videos.cleanup import (
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 from app.core.config import get_settings
 from app.db.session import SessionLocal
-
+from app.api.MW.streaming.hls_service import generate_hls
+from app.api.MW.streaming.storage import (
+    upload_hls_directory,
+    delete_hls_directory,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +30,9 @@ MAX_PROCESSING_ATTEMPTS = 3
 
 RETRY_DELAYS_SECONDS = [5, 15]
 
-PROCESSING_TIMEOUT_SECONDS = 180
+PROCESSING_TIMEOUT_SECONDS = 1800
 
 STALE_PROCESSING_MINUTES = 30
-
 
 # ---------------------------------------------------------
 # SUPABASE STORAGE
@@ -432,22 +435,27 @@ def process_video(video_id: str) -> None:
                         or ".mp4"
                     )
 
-                    input_path = (
-                        temp_root / f"original{extension}"
-                    )
+                    input_path = temp_root / f"original{extension}"
+                    thumbnail_file = temp_root / "thumbnail.jpg"
 
-                    thumbnail_file = (
-                        temp_root / "thumbnail.jpg"
-                    )
+                    # -----------------------------------------
+                    # 1. Download original video.
+                    # -----------------------------------------
 
                     download_video(
                         video["storage_path"],
                         input_path,
                     )
 
-                    duration = extract_video_duration(
-                        input_path,
-                    )
+                    # -----------------------------------------
+                    # 2. Extract video duration.
+                    # -----------------------------------------
+
+                    duration = extract_video_duration(input_path)
+
+                    # -----------------------------------------
+                    # 3. Generate thumbnail.
+                    # -----------------------------------------
 
                     extract_thumbnail(
                         input_path,
@@ -459,15 +467,47 @@ def process_video(video_id: str) -> None:
                         not thumbnail_file.exists()
                         or thumbnail_file.stat().st_size == 0
                     ):
-                        raise RuntimeError(
-                            "Thumbnail extraction failed."
-                        )
+                        raise RuntimeError("Thumbnail extraction failed.")
+
+                    # -----------------------------------------
+                    # 4. Upload thumbnail.
+                    # -----------------------------------------
 
                     upload_thumbnail(
                         thumbnail_path,
                         thumbnail_file,
                     )
 
+                    # -----------------------------------------
+                    # 5. Generate HLS streaming files.
+                    # -----------------------------------------
+
+                    hls_directory = temp_root / "hls"
+
+                    hls_result = generate_hls(
+                        input_path=input_path,
+                        output_dir=hls_directory,
+                    )
+
+                    # -----------------------------------------
+                    # 6. Upload HLS playlists and segments.
+                    # -----------------------------------------
+
+                    hls_upload_result = upload_hls_directory(
+                        local_directory=hls_directory,
+                        user_id=str(video["user_id"]),
+                        video_id=video_id,
+                        attempt_number=attempt_number,
+                    )
+
+                    hls_path = hls_upload_result["master_playlist_path"]
+
+                    logger.info(
+                        "HLS processing completed: video_id=%s resolutions=%s segments=%s",
+                        video_id,
+                        hls_result["resolutions"],
+                        hls_result["segment_count"],
+                    )
                 # -----------------------------------------
                 # 6. Update video and outbox atomically.
                 # -----------------------------------------
@@ -477,14 +517,16 @@ def process_video(video_id: str) -> None:
                         UPDATE public.videos
                         SET
                             thumbnail_path = :thumbnail_path,
+                            hls_path = :hls_path,
                             duration_seconds = :duration,
                             status = 'ready',
                             updated_at = NOW()
                         WHERE id = :video_id
-                          AND status = 'processing'
+                            AND status = 'processing'
                     """),
                     {
                         "thumbnail_path": thumbnail_path,
+                        "hls_path": hls_path,
                         "duration": duration,
                         "video_id": video_id,
                     },
@@ -562,6 +604,25 @@ def process_video(video_id: str) -> None:
                     )
 
                 error = str(exc)[:2000]
+                # -----------------------------------------
+                # Clean partial HLS artifacts.
+                # -----------------------------------------
+
+                try:
+
+                    delete_hls_directory(
+                        user_id=str(video["user_id"]),
+                        video_id=video_id,
+                        attempt_number=attempt_number,
+                    )
+
+                except Exception:
+
+                    logger.exception(
+                        "HLS cleanup failed: %s (attempt %s)",
+                        video_id,
+                        attempt_number,
+                    )
 
                 # -----------------------------------------
                 # 8. Retry if attempts remain.
@@ -627,13 +688,9 @@ def process_video(video_id: str) -> None:
 # ---------------------------------------------------------
 # RECOVER INTERRUPTED PROCESSING AFTER API RESTART
 # ---------------------------------------------------------
-
 def recover_interrupted_video_processing() -> int:
     """
-    Mark processing jobs older than the configured threshold
-    as failed after an API restart.
-
-    The user can manually retry these videos from the frontend.
+    Recover stale processing jobs after an API restart.
     """
 
     recovered_count = 0
@@ -668,16 +725,50 @@ def recover_interrupted_video_processing() -> int:
 
                 video_id = str(row["id"])
 
-                mark_processing_failed(
-                    db,
-                    video_id,
-                    (
-                        "Processing was interrupted by an API "
-                        "restart or timeout. Please retry."
-                    ),
+                db.execute(
+                    text("""
+                        UPDATE public.videos
+                        SET
+                            status = 'failed',
+                            updated_at = NOW()
+                        WHERE id = :video_id
+                          AND status = 'processing'
+                    """),
+                    {
+                        "video_id": video_id,
+                    },
+                )
+
+                db.execute(
+                    text("""
+                        UPDATE private.video_processing_outbox
+                        SET
+                            processed_at = NOW(),
+                            locked_at = NULL,
+                            locked_by = NULL,
+                            last_error = :error,
+                            payload =
+                                COALESCE(payload, '{}'::jsonb)
+                                || jsonb_build_object(
+                                    'last_error', :error,
+                                    'failed_at', NOW()
+                                )
+                        WHERE video_id = :video_id
+                          AND event_type = 'video.uploaded'
+                          AND processed_at IS NULL
+                    """),
+                    {
+                        "video_id": video_id,
+                        "error": (
+                            "Processing was interrupted by an API "
+                            "restart or timeout. Please retry."
+                        ),
+                    },
                 )
 
                 recovered_count += 1
+
+            db.commit()
 
             logger.info(
                 "Recovered %s interrupted video jobs.",
@@ -694,4 +785,4 @@ def recover_interrupted_video_processing() -> int:
                 "Could not recover interrupted video jobs."
             )
 
-            return recovered_count
+            return 0
