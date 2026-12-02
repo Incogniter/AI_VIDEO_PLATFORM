@@ -1,0 +1,59 @@
+.watch-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 15px 0;
+}
+
+.watch-comment-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.watch-comment-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.watch-comment-heading strong {
+  color: #e9ede6;
+  font-size: 11px;
+}
+
+.watch-comment-heading time {
+  color: #737c77;
+  font-size: 10px;
+}
+
+.watch-comment-main p {
+  margin: 7px 0 9px;
+  color: #c0c7c1;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.watch-comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.watch-comment-actions button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #858e88;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.watch-comment-actions button:hover,
+.watch-comment-actions button.liked {
+  color: var(--lime);
+}

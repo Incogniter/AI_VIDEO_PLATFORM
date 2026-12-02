@@ -10,19 +10,35 @@ const PlaceholderPage = lazy(() => import('./pages/PlaceholderPage/PlaceholderPa
 const UploadPage = lazy(() => import('./pages/UploadPage/UploadPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage/ProfilePage'))
 const MobileVerifyPage = lazy(() => import('./pages/MobileVerifyPage/MobileVerifyPage'))
+const WatchPage = lazy(() => import("./pages/WatchPage/WatchPage"));
 
 export default function App() {
   return (
     <Routes>
-      <Route path={APP_ROUTES.mobileVerify.slice(1)} element={<MobileVerifyPage />} />
+      <Route
+        path={APP_ROUTES.mobileVerify.slice(1)}
+        element={<MobileVerifyPage />}
+      />
       <Route element={<AppShell />}>
         <Route index element={<DiscoverPage />} />
         <Route path={APP_ROUTES.explore.slice(1)} element={<ExplorePage />} />
         <Route path={APP_ROUTES.upload.slice(1)} element={<UploadPage />} />
-        <Route path={APP_ROUTES.inbox.slice(1)} element={<RequireAuth><PlaceholderPage title="Your conversations" eyebrow="MESSAGES" description="Messages and shared videos will show up here." /></RequireAuth>} />
+        <Route
+          path={APP_ROUTES.inbox.slice(1)}
+          element={
+            <RequireAuth>
+              <PlaceholderPage
+                title="Your conversations"
+                eyebrow="MESSAGES"
+                description="Messages and shared videos will show up here."
+              />
+            </RequireAuth>
+          }
+        />
         <Route path={APP_ROUTES.profile.slice(1)} element={<ProfilePage />} />
+        <Route path="watch/:videoId" element={<WatchPage />} />
         <Route path="*" element={<Navigate to={APP_ROUTES.home} replace />} />
       </Route>
     </Routes>
-  )
+  );
 }

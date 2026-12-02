@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { Bookmark, FileVideo } from "lucide-react";
 
 import { ApiError } from "../../api/client";
@@ -35,7 +35,7 @@ export default function ExplorePage() {
   const normalizedQuery = query.toLowerCase();
 
   // Fetch public videos from all users.
-const videosQuery = useVideos(query);
+  const videosQuery = useVideos(query);
   const videos =
     videosQuery.data?.pages
       .flatMap((page) => page.items)
@@ -92,22 +92,28 @@ const videosQuery = useVideos(query);
         <div className="video-grid explore-video-grid">
           {filteredVideos.map((video) => (
             <article className="video-card" key={video.video_id}>
-              <div className="video-cover">
-                {video.thumbnail_url ? (
-                  <img
-                    src={video.thumbnail_url}
-                    alt={video.title}
-                    className="video-thumbnail"
-                    loading="lazy"
-                  />
-                ) : (
-                  <FileVideo size={42} />
-                )}
+              <Link
+                to={`/watch/${video.video_id}`}
+                className="video-cover-link"
+                aria-label={`Watch ${video.title}`}
+              >
+                <div className="video-cover">
+                  {video.thumbnail_url ? (
+                    <img
+                      src={video.thumbnail_url}
+                      alt={video.title}
+                      className="video-thumbnail"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <FileVideo size={42} />
+                  )}
 
-                <span className="duration">
-                  {formatDuration(video.duration_seconds)}
-                </span>
-              </div>
+                  <span className="duration">
+                    {formatDuration(video.duration_seconds)}
+                  </span>
+                </div>
+              </Link>
 
               <div className="video-card-info">
                 <div className="video-card-avatar">

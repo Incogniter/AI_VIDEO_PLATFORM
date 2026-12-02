@@ -21,3 +21,8 @@
 .explore-video-grid {
   margin-top: 4px;
 }
+.video-cover-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
