@@ -1,6 +1,5 @@
 import logging
 from uuid import UUID
-from urllib.parse import quote
 
 import httpx
 
@@ -9,92 +8,43 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.api.MW.streaming.storage import (
+    delete_storage_objects as delete_storage_files,
+    list_storage_objects,
+)
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 
 
 logger = logging.getLogger(__name__)
 
 
-def delete_storage_objects(paths: list[str]) -> None:
+# ---------------------------------------------------------
+# STORAGE CLEANUP
+# ---------------------------------------------------------
+
+def delete_storage_objects(paths: list[str]) -> int:
     """
-    Delete one or more objects from Supabase Storage.
+    Delete exact Storage object paths using the shared
+    Storage implementation.
+
+    The shared implementation handles batching and
+    Supabase Storage authentication.
     """
 
-    settings = get_settings()
-
-    if (
-        not settings.SUPABASE_URL
-        or not settings.SUPABASE_SERVICE_ROLE_KEY
-    ):
-        raise RuntimeError(
-            "Supabase Storage cleanup is not configured."
-        )
-
-    # Remove empty paths and duplicates.
     unique_paths = list(
         dict.fromkeys(
-            path for path in paths if path
+            path.strip("/")
+            for path in paths
+            if path and path.strip("/")
         )
     )
 
     if not unique_paths:
-        return
+        return 0
 
-    admin_key = settings.SUPABASE_SERVICE_ROLE_KEY
+    return delete_storage_files(unique_paths)
 
-    headers = {
-        "apikey": admin_key,
-    }
 
-    if not admin_key.startswith("sb_secret_"):
-        headers["Authorization"] = f"Bearer {admin_key}"
-
-    bucket = quote(VIDEO_STORAGE_BUCKET, safe="")
-
-    url = (
-        f"{settings.SUPABASE_URL}"
-        f"/storage/v1/object/{bucket}"
-    )
-
-    try:
-        # Supabase Storage bulk deletion.
-        response = httpx.request(
-            method="DELETE",
-            url=url,
-            headers=headers,
-            json={
-                "prefixes": unique_paths,
-            },
-            timeout=30.0,
-        )
-
-        response.raise_for_status()
-
-    except httpx.HTTPStatusError as exc:
-        logger.error(
-            "Supabase Storage cleanup failed: status=%s body=%s",
-            exc.response.status_code,
-            exc.response.text[:500],
-        )
-
-        raise RuntimeError(
-            "Could not delete video Storage objects."
-        ) from exc
-
-    except httpx.HTTPError as exc:
-        logger.exception(
-            "Supabase Storage request failed."
-        )
-
-        raise RuntimeError(
-            "Could not connect to Supabase Storage."
-        ) from exc
-
-    logger.info(
-        "Supabase Storage cleanup successful: deleted_paths=%s",
-        len(unique_paths),
-    )
 def cleanup_processing_artifacts(
     thumbnail_path: str | None,
 ) -> None:
@@ -110,6 +60,11 @@ def cleanup_processing_artifacts(
 
     delete_storage_objects([thumbnail_path])
 
+
+# ---------------------------------------------------------
+# DELETE VIDEO
+# ---------------------------------------------------------
+
 def delete_video(
     db: Session,
     user: dict,
@@ -118,20 +73,32 @@ def delete_video(
     """
     Delete a ready or failed video's Storage objects and database record.
 
+    Deletes:
+        - Original uploaded video.
+        - Generated thumbnail.
+        - Every HLS playlist and segment.
+        - HLS artifacts from all processing attempts.
+
     Only the authenticated owner can delete their video.
     """
 
     try:
+
         user_id = UUID(str(user["id"]))
 
     except (KeyError, ValueError, TypeError) as exc:
+
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="A valid user session is required.",
         ) from exc
 
     try:
+
+        # -------------------------------------------------
         # 1. Lock and retrieve the video.
+        # -------------------------------------------------
+
         video = db.execute(
             text("""
                 SELECT
@@ -152,25 +119,36 @@ def delete_video(
         ).mappings().first()
 
         if not video:
+
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Video not found.",
             )
 
-        # 2. Only ready and failed videos can be deleted.
-        # Uploading uses the cancellation endpoint.
-        # Uploaded/processing videos may be handled by the worker.
+        # -------------------------------------------------
+        # 2. Validate video state.
+        # -------------------------------------------------
+
         if video["status"] not in ("ready", "failed"):
+
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
                     "Only ready or failed videos can be deleted. "
-                    "Cancel an active upload using the upload cancellation action."
+                    "Cancel an active upload using the upload "
+                    "cancellation action."
                 ),
             )
 
-        # 3. Validate Storage paths.
-        expected_prefix = f"videos/{user_id}/{video_id}/"
+        # -------------------------------------------------
+        # 3. Build and validate the video Storage prefix.
+        # -------------------------------------------------
+
+        expected_prefix = (
+            f"videos/{user_id}/{video_id}/"
+        )
+
+        hls_prefix = f"{expected_prefix}hls"
 
         storage_paths = [
             video["storage_path"],
@@ -178,17 +156,86 @@ def delete_video(
         ]
 
         for path in storage_paths:
+
             if path and not path.startswith(expected_prefix):
+
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Invalid video Storage path.",
                 )
 
-        # 4. Delete original video and thumbnail from Storage.
-        delete_storage_objects(storage_paths)
+        # -------------------------------------------------
+        # 4. Discover all HLS artifacts.
+        # -------------------------------------------------
 
-        # 5. Delete database record.
-        # Outbox record is removed through ON DELETE CASCADE.
+        hls_paths = list_storage_objects(hls_prefix)
+
+        # Ensure every discovered object belongs to this
+        # video's HLS directory.
+        validated_hls_paths = []
+
+        for path in hls_paths:
+
+            if not path.startswith(f"{hls_prefix}/"):
+
+                logger.error(
+                    "Unexpected HLS Storage path: video_id=%s path=%s",
+                    video_id,
+                    path,
+                )
+
+                raise RuntimeError(
+                    "Invalid HLS Storage object discovered."
+                )
+
+            validated_hls_paths.append(path)
+
+        # -------------------------------------------------
+        # 5. Combine original, thumbnail and HLS objects.
+        # -------------------------------------------------
+
+        all_storage_paths = list(
+            dict.fromkeys(
+                path
+                for path in (
+                    storage_paths + validated_hls_paths
+                )
+                if path
+            )
+        )
+
+        logger.info(
+            "Deleting video Storage artifacts: "
+            "video_id=%s original_and_thumbnail=%s "
+            "hls_objects=%s total=%s",
+            video_id,
+            len([p for p in storage_paths if p]),
+            len(validated_hls_paths),
+            len(all_storage_paths),
+        )
+
+        # -------------------------------------------------
+        # 6. Delete all Storage objects.
+        # -------------------------------------------------
+
+        deleted_count = delete_storage_objects(
+            all_storage_paths
+        )
+
+        logger.info(
+            "Video Storage cleanup completed: "
+            "video_id=%s deleted_objects=%s",
+            video_id,
+            deleted_count,
+        )
+
+        # -------------------------------------------------
+        # 7. Delete the database record.
+        # -------------------------------------------------
+
+        # The associated outbox record is expected to be
+        # removed through its ON DELETE CASCADE constraint.
+
         result = db.execute(
             text("""
                 DELETE FROM public.videos
@@ -203,16 +250,23 @@ def delete_video(
         )
 
         if result.rowcount != 1:
+
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Video state changed during deletion.",
             )
 
+        # -------------------------------------------------
+        # 8. Commit database deletion.
+        # -------------------------------------------------
+
         db.commit()
 
         logger.info(
-            "Video deleted successfully: %s",
+            "Video deleted successfully: "
+            "video_id=%s storage_objects=%s",
             video_id,
+            deleted_count,
         )
 
         return {
@@ -221,10 +275,17 @@ def delete_video(
         }
 
     except HTTPException:
+
         db.rollback()
         raise
 
-    except (SQLAlchemyError, httpx.HTTPError, RuntimeError) as exc:
+    except (
+        SQLAlchemyError,
+        httpx.HTTPError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
+
         db.rollback()
 
         logger.exception(
