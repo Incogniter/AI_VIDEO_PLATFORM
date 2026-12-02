@@ -975,3 +975,124 @@ def get_recently_published_video(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve your recently published video.",
         ) from exc
+def get_public_videos(
+    db: Session,
+    limit: int = 20,
+    offset: int = 0,
+    search: str | None = None,
+) -> dict[str, object]:
+
+    search_term = search.strip() if search else None
+
+    search_filter = ""
+    params: dict[str, object] = {
+        "limit": limit,
+        "offset": offset,
+    }
+
+    if search_term:
+        search_filter = """
+            AND (
+                title ILIKE :search
+                OR description ILIKE :search
+            )
+        """
+        params["search"] = f"%{search_term}%"
+
+    try:
+        total = db.execute(
+            text(f"""
+                SELECT COUNT(*)
+                FROM public.videos
+                WHERE visibility = 'public'
+                  AND status = 'ready'
+                  {search_filter}
+            """),
+            params,
+        ).scalar_one()
+
+        rows = db.execute(
+            text(f"""
+                SELECT
+                    id,
+                    title,
+                    description,
+                    storage_path,
+                    thumbnail_path,
+                    original_filename,
+                    mime_type,
+                    size_bytes,
+                    duration_seconds,
+                    visibility,
+                    status,
+                    created_at,
+                    updated_at
+                FROM public.videos
+                WHERE visibility = 'public'
+                  AND status = 'ready'
+                  {search_filter}
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit
+                OFFSET :offset
+            """),
+            params,
+        ).mappings().all()
+
+        storage_paths = []
+
+        for row in rows:
+            if row["storage_path"]:
+                storage_paths.append(row["storage_path"])
+
+            if row["thumbnail_path"]:
+                storage_paths.append(row["thumbnail_path"])
+
+        signed_urls = create_signed_storage_urls(storage_paths)
+
+        items = []
+
+        for row in rows:
+            items.append({
+                "video_id": str(row["id"]),
+                "title": row["title"],
+                "description": row["description"] or "",
+                "original_filename": row["original_filename"],
+                "mime_type": row["mime_type"],
+                "size_bytes": row["size_bytes"],
+                "duration_seconds": (
+                    float(row["duration_seconds"])
+                    if row["duration_seconds"] is not None
+                    else None
+                ),
+                "visibility": row["visibility"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "thumbnail_url": (
+                    signed_urls.get(row["thumbnail_path"])
+                    if row["thumbnail_path"]
+                    else None
+                ),
+                "video_url": (
+                    signed_urls.get(row["storage_path"])
+                    if row["storage_path"]
+                    else None
+                ),
+            })
+
+        return {
+            "items": items,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception("Could not retrieve public videos")
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retrieve public videos.",
+        ) from exc
