@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
@@ -40,6 +41,9 @@ PROCESSING_TIMEOUT_SECONDS = 1800
 STALE_PROCESSING_MINUTES = 30
 
 HEARTBEAT_INTERVAL_SECONDS = 60
+
+# Thumbnail extraction and HLS generation run concurrently.
+MEDIA_PROCESSING_WORKERS = 2
 
 
 # ---------------------------------------------------------
@@ -541,7 +545,7 @@ def process_video(video_id: str) -> None:
                 try:
 
                     # -----------------------------------------
-                    # 6. Download and process original video.
+                    # 6. Create temporary processing directory.
                     # -----------------------------------------
 
                     with tempfile.TemporaryDirectory(
@@ -563,31 +567,89 @@ def process_video(video_id: str) -> None:
                             temp_root / "thumbnail.jpg"
                         )
 
+                        hls_directory = temp_root / "hls"
+
                         # -------------------------------------
-                        # Download original video.
+                        # 7. Download original video.
                         # -------------------------------------
+
+                        stage_started_at = time.monotonic()
 
                         download_video(
                             video["storage_path"],
                             input_path,
                         )
 
+                        download_elapsed = (
+                            time.monotonic() - stage_started_at
+                        )
+
+                        original_size_mb = (
+                            input_path.stat().st_size / (1024 * 1024)
+                        )
+
+                        logger.info(
+                            "Original video downloaded: "
+                            "video_id=%s elapsed=%.2fs size_mb=%.2f",
+                            video_id,
+                            download_elapsed,
+                            original_size_mb,
+                        )
+
                         # -------------------------------------
-                        # Extract video duration.
+                        # 8. Extract video duration.
                         # -------------------------------------
+
+                        stage_started_at = time.monotonic()
 
                         duration = extract_video_duration(
                             input_path
                         )
 
+                        probe_elapsed = (
+                            time.monotonic() - stage_started_at
+                        )
+
+                        logger.info(
+                            "Video metadata extracted: "
+                            "video_id=%s duration=%.2fs elapsed=%.2fs",
+                            video_id,
+                            duration,
+                            probe_elapsed,
+                        )
+
                         # -------------------------------------
-                        # Generate thumbnail.
+                        # 9. Generate thumbnail and HLS
+                        #    concurrently.
                         # -------------------------------------
 
-                        extract_thumbnail(
-                            input_path,
-                            thumbnail_file,
-                            duration,
+                        parallel_started_at = time.monotonic()
+
+                        with ThreadPoolExecutor(
+                            max_workers=MEDIA_PROCESSING_WORKERS,
+                            thread_name_prefix="video-processing",
+                        ) as executor:
+
+                            thumbnail_future = executor.submit(
+                                extract_thumbnail,
+                                input_path,
+                                thumbnail_file,
+                                duration,
+                            )
+
+                            hls_future = executor.submit(
+                                generate_hls,
+                                input_path,
+                                hls_directory,
+                            )
+
+                            # Wait for both jobs and propagate errors.
+                            thumbnail_future.result()
+
+                            hls_result = hls_future.result()
+
+                        parallel_elapsed = (
+                            time.monotonic() - parallel_started_at
                         )
 
                         if (
@@ -598,29 +660,49 @@ def process_video(video_id: str) -> None:
                                 "Thumbnail extraction failed."
                             )
 
+                        if not hls_directory.exists():
+                            raise RuntimeError(
+                                "HLS output directory was not created."
+                            )
+
+                        logger.info(
+                            "Parallel media generation completed: "
+                            "video_id=%s elapsed=%.2fs "
+                            "resolutions=%s segments=%s",
+                            video_id,
+                            parallel_elapsed,
+                            hls_result["resolutions"],
+                            hls_result["segment_count"],
+                        )
+
                         # -------------------------------------
-                        # Upload thumbnail.
+                        # 10. Upload thumbnail once.
                         # -------------------------------------
+
+                        stage_started_at = time.monotonic()
 
                         upload_thumbnail(
                             thumbnail_path,
                             thumbnail_file,
                         )
 
-                        # -------------------------------------
-                        # Generate HLS streaming files.
-                        # -------------------------------------
+                        thumbnail_upload_elapsed = (
+                            time.monotonic() - stage_started_at
+                        )
 
-                        hls_directory = temp_root / "hls"
-
-                        hls_result = generate_hls(
-                            input_path=input_path,
-                            output_dir=hls_directory,
+                        logger.info(
+                            "Thumbnail uploaded: "
+                            "video_id=%s elapsed=%.2fs size_kb=%.2f",
+                            video_id,
+                            thumbnail_upload_elapsed,
+                            thumbnail_file.stat().st_size / 1024,
                         )
 
                         # -------------------------------------
-                        # Upload HLS playlists and segments.
+                        # 11. Upload HLS files once.
                         # -------------------------------------
+
+                        stage_started_at = time.monotonic()
 
                         hls_upload_result = upload_hls_directory(
                             local_directory=hls_directory,
@@ -629,8 +711,20 @@ def process_video(video_id: str) -> None:
                             attempt_number=attempt_number,
                         )
 
+                        hls_upload_elapsed = (
+                            time.monotonic() - stage_started_at
+                        )
+
                         hls_path = (
                             hls_upload_result["master_playlist_path"]
+                        )
+
+                        logger.info(
+                            "HLS files uploaded: "
+                            "video_id=%s elapsed=%.2fs files=%s",
+                            video_id,
+                            hls_upload_elapsed,
+                            hls_upload_result["file_count"],
                         )
 
                         logger.info(
@@ -642,7 +736,7 @@ def process_video(video_id: str) -> None:
                         )
 
                     # -----------------------------------------
-                    # 7. Update video and outbox atomically.
+                    # 12. Update video and outbox atomically.
                     # -----------------------------------------
 
                     result = db.execute(
@@ -721,8 +815,10 @@ def process_video(video_id: str) -> None:
                         MAX_PROCESSING_ATTEMPTS,
                     )
 
+                    error = str(exc)[:2000]
+
                     # -----------------------------------------
-                    # Clean partial thumbnail artifacts.
+                    # 13. Clean partial thumbnail artifacts.
                     # -----------------------------------------
 
                     try:
@@ -738,10 +834,8 @@ def process_video(video_id: str) -> None:
                             video_id,
                         )
 
-                    error = str(exc)[:2000]
-
                     # -----------------------------------------
-                    # Clean partial HLS artifacts.
+                    # 14. Clean partial HLS artifacts.
                     # -----------------------------------------
 
                     try:
@@ -761,7 +855,7 @@ def process_video(video_id: str) -> None:
                         )
 
                     # -----------------------------------------
-                    # Retry if attempts remain.
+                    # 15. Retry if attempts remain.
                     # -----------------------------------------
 
                     if attempt_number < MAX_PROCESSING_ATTEMPTS:
@@ -803,7 +897,7 @@ def process_video(video_id: str) -> None:
                         continue
 
                     # -----------------------------------------
-                    # All attempts exhausted.
+                    # 16. All attempts exhausted.
                     # -----------------------------------------
 
                     mark_processing_failed(

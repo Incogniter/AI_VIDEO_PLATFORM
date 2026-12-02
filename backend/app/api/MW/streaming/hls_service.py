@@ -424,7 +424,6 @@ def generate_master_playlist(
 # ---------------------------------------------------------
 # MAIN HLS GENERATION FUNCTION
 # ---------------------------------------------------------
-
 def generate_hls(
     input_path: Path,
     output_dir: Path,
@@ -433,68 +432,138 @@ def generate_hls(
     input_path = Path(input_path)
     output_dir = Path(output_dir)
 
-    if not input_path.exists():
+    if not input_path.exists() or not input_path.is_file():
         raise FileNotFoundError(
             f"Input video not found: {input_path}"
         )
 
-    if not input_path.is_file():
-        raise ValueError(
-            "Input video path is not a file."
-        )
-
     if input_path.stat().st_size == 0:
-        raise ValueError(
-            "Input video is empty."
-        )
+        raise ValueError("Input video is empty.")
 
-    output_dir.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info(
-        "Starting HLS transcoding: %s",
-        input_path.name,
-    )
-
-    # ---------------------------------------------
-    # Read source dimensions.
-    # ---------------------------------------------
+    started_at = __import__("time").monotonic()
 
     source_width, source_height = get_video_dimensions(
         input_path
     )
 
-    # ---------------------------------------------
-    # Select supported profiles.
-    # ---------------------------------------------
+    profiles = get_supported_profiles(source_height)
 
-    profiles = get_supported_profiles(
-        source_height
+    filter_parts = []
+    output_maps = []
+
+    split_outputs = "".join(
+        f"[source{index}]"
+        for index in range(len(profiles))
+    )
+
+    filter_parts.append(
+        f"[0:v:0]split={len(profiles)}{split_outputs}"
+    )
+
+    for index, profile in enumerate(profiles):
+
+        height = profile["height"]
+
+        variant_dir = output_dir / f"{height}p"
+        variant_dir.mkdir(parents=True, exist_ok=True)
+
+        filter_parts.append(
+            f"[source{index}]"
+            f"scale=-2:{height}:flags=lanczos"
+            f"[video{index}]"
+        )
+
+        output_maps.append({
+            "profile": profile,
+            "directory": variant_dir,
+            "playlist": variant_dir / "index.m3u8",
+            "segment_pattern": (
+                variant_dir / "segment_%05d.ts"
+            ),
+            "filter": f"[video{index}]",
+        })
+
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(input_path),
+        "-filter_complex", ";".join(filter_parts),
+    ]
+
+    for index, output in enumerate(output_maps):
+
+        profile = output["profile"]
+
+        command.extend([
+            "-map", output["filter"],
+            "-map", "0:a:0?",
+
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+
+            "-b:v", profile["video_bitrate"],
+            "-maxrate", profile["maxrate"],
+            "-bufsize", profile["bufsize"],
+
+            "-force_key_frames",
+            f"expr:gte(t,n_forced*{HLS_SEGMENT_SECONDS})",
+
+            "-sc_threshold", "0",
+
+            "-c:a", "aac",
+            "-b:a", profile["audio_bitrate"],
+            "-ac", "2",
+
+            "-f", "hls",
+            "-hls_time", str(HLS_SEGMENT_SECONDS),
+            "-hls_playlist_type", "vod",
+            "-hls_flags", "independent_segments",
+
+            "-hls_segment_filename",
+            str(output["segment_pattern"]),
+
+            str(output["playlist"]),
+        ])
+
+    run_command(
+        command,
+        timeout=HLS_PROCESSING_TIMEOUT_SECONDS,
     )
 
     generated_playlists = []
 
-    # ---------------------------------------------
-    # Generate each quality variant.
-    # ---------------------------------------------
+    for output in output_maps:
 
-    for profile in profiles:
+        playlist = output["playlist"]
+        height = output["profile"]["height"]
 
-        playlist = generate_variant(
-            input_path=input_path,
-            output_dir=output_dir,
-            profile=profile,
+        if not playlist.exists() or playlist.stat().st_size == 0:
+            raise RuntimeError(
+                f"HLS playlist generation failed for {height}p."
+            )
+
+        segments = list(
+            output["directory"].glob("segment_*.ts")
         )
 
-        generated_playlists.append(
-            playlist
-        )
+        if not segments:
+            raise RuntimeError(
+                f"No HLS segments generated for {height}p."
+            )
 
-    # ---------------------------------------------
-    # Generate master playlist.
-    # ---------------------------------------------
+        generated_playlists.append(playlist)
+
+        logger.info(
+            "Generated HLS rendition: resolution=%sp segments=%s",
+            height,
+            len(segments),
+        )
 
     master_playlist = generate_master_playlist(
         output_dir=output_dir,
@@ -503,19 +572,15 @@ def generate_hls(
         source_height=source_height,
     )
 
-    # ---------------------------------------------
-    # Calculate output information.
-    # ---------------------------------------------
-
-    segments = list(
-        output_dir.rglob("*.ts")
-    )
+    segments = list(output_dir.rglob("*.ts"))
 
     total_size = sum(
         file.stat().st_size
         for file in output_dir.rglob("*")
         if file.is_file()
     )
+
+    elapsed = __import__("time").monotonic() - started_at
 
     result = {
         "master_playlist": master_playlist,
@@ -528,11 +593,19 @@ def generate_hls(
         "total_size_bytes": total_size,
         "source_width": source_width,
         "source_height": source_height,
+        "processing_seconds": round(elapsed, 2),
     }
 
     logger.info(
-        "HLS generation completed: %s",
-        result,
+        "HLS generation completed: video=%s resolution=%sx%s "
+        "profiles=%s segments=%s size_mb=%.2f duration=%.2fs",
+        input_path.name,
+        source_width,
+        source_height,
+        len(profiles),
+        len(segments),
+        total_size / (1024 * 1024),
+        elapsed,
     )
 
     return result

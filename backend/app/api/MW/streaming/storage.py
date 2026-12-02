@@ -1,22 +1,24 @@
 import logging
 from pathlib import Path
 from urllib.parse import quote
-
+import time
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    as_completed,
+)
 import httpx
-
 from app.api.MW.videos.constants import VIDEO_STORAGE_BUCKET
 from app.core.config import get_settings
 
 
 logger = logging.getLogger(__name__)
 
-
 STORAGE_TIMEOUT_SECONDS = 120.0
-
 STORAGE_LIST_PAGE_SIZE = 100
-
 STORAGE_DELETE_BATCH_SIZE = 1000
-
+STORAGE_UPLOAD_WORKERS = 3
+STORAGE_UPLOAD_RETRIES = 3
+STORAGE_RETRY_DELAY_SECONDS = 2
 
 # ---------------------------------------------------------
 # SUPABASE STORAGE CONFIGURATION
@@ -113,10 +115,10 @@ def get_content_type(file_path: Path) -> str:
 # ---------------------------------------------------------
 # UPLOAD SINGLE HLS FILE
 # ---------------------------------------------------------
-
 def upload_hls_file(
     local_file: Path,
     storage_path: str,
+    client: httpx.Client | None = None,
 ) -> None:
 
     if not local_file.exists() or not local_file.is_file():
@@ -134,38 +136,85 @@ def upload_hls_file(
         "x-upsert": "false",
     }
 
-    try:
+    last_error = None
 
-        with local_file.open("rb") as file:
+    for attempt in range(1, STORAGE_UPLOAD_RETRIES + 1):
 
-            response = httpx.post(
-                storage_url,
-                headers=headers,
-                content=file,
-                timeout=STORAGE_TIMEOUT_SECONDS,
+        try:
+
+            if client is None:
+
+                with httpx.Client(
+                    timeout=STORAGE_TIMEOUT_SECONDS
+                ) as temporary_client:
+
+                    with local_file.open("rb") as file:
+
+                        response = temporary_client.post(
+                            storage_url,
+                            headers=headers,
+                            content=file,
+                        )
+
+                        response.raise_for_status()
+
+            else:
+
+                with local_file.open("rb") as file:
+
+                    response = client.post(
+                        storage_url,
+                        headers=headers,
+                        content=file,
+                    )
+
+                    response.raise_for_status()
+
+            logger.info(
+                "Uploaded HLS file: path=%s size=%s attempt=%s",
+                storage_path,
+                local_file.stat().st_size,
+                attempt,
             )
 
-        response.raise_for_status()
+            return
 
-        logger.info(
-            "Uploaded HLS file: %s",
-            storage_path,
-        )
+        except httpx.HTTPStatusError as exc:
 
-    except httpx.HTTPError:
+            last_error = exc
 
-        logger.exception(
-            "HLS upload failed: %s",
-            storage_path,
-        )
+            # A duplicate object should not be silently treated
+            # as a successful upload.
+            if exc.response.status_code in (400, 401, 403, 404):
+                raise
 
-        raise
+            logger.warning(
+                "HLS upload HTTP failure: path=%s attempt=%s",
+                storage_path,
+                attempt,
+            )
 
+        except httpx.HTTPError as exc:
 
+            last_error = exc
+
+            logger.warning(
+                "HLS upload network failure: path=%s attempt=%s",
+                storage_path,
+                attempt,
+            )
+
+        if attempt < STORAGE_UPLOAD_RETRIES:
+            time.sleep(
+                STORAGE_RETRY_DELAY_SECONDS * attempt
+            )
+
+    raise RuntimeError(
+        f"HLS upload failed after retries: {storage_path}"
+    ) from last_error
 # ---------------------------------------------------------
 # UPLOAD COMPLETE HLS DIRECTORY
 # ---------------------------------------------------------
-
 def upload_hls_directory(
     local_directory: Path,
     user_id: str,
@@ -173,14 +222,9 @@ def upload_hls_directory(
     attempt_number: int,
 ) -> dict[str, object]:
 
-    if not local_directory.exists():
+    if not local_directory.exists() or not local_directory.is_dir():
         raise FileNotFoundError(
             f"HLS directory not found: {local_directory}"
-        )
-
-    if not local_directory.is_dir():
-        raise NotADirectoryError(
-            f"HLS path is not a directory: {local_directory}"
         )
 
     master_playlist = local_directory / "master.m3u8"
@@ -195,7 +239,6 @@ def upload_hls_directory(
             "Attempt number must be greater than zero."
         )
 
-    # Every attempt gets its own storage directory.
     storage_prefix = (
         f"videos/{user_id}/{video_id}/"
         f"hls/attempt_{attempt_number}"
@@ -212,7 +255,7 @@ def upload_hls_directory(
             "No HLS files were found for upload."
         )
 
-    uploaded_files = []
+    upload_jobs = []
 
     for local_file in files:
 
@@ -226,22 +269,86 @@ def upload_hls_directory(
             f"{storage_prefix}/{relative_path}"
         )
 
-        upload_hls_file(
-            local_file=local_file,
-            storage_path=storage_path,
+        upload_jobs.append(
+            (local_file, storage_path)
         )
 
-        uploaded_files.append(storage_path)
+    uploaded_files = []
+    started_at = time.monotonic()
+
+    try:
+
+        with httpx.Client(
+            timeout=STORAGE_TIMEOUT_SECONDS,
+            limits=httpx.Limits(
+                max_connections=STORAGE_UPLOAD_WORKERS,
+                max_keepalive_connections=STORAGE_UPLOAD_WORKERS,
+            ),
+        ) as client:
+
+            with ThreadPoolExecutor(
+                max_workers=STORAGE_UPLOAD_WORKERS,
+                thread_name_prefix="hls-upload",
+            ) as executor:
+
+                futures = {
+                    executor.submit(
+                        upload_hls_file,
+                        local_file,
+                        storage_path,
+                        client,
+                    ): storage_path
+                    for local_file, storage_path in upload_jobs
+                }
+
+                for future in as_completed(futures):
+
+                    storage_path = futures[future]
+
+                    try:
+
+                        future.result()
+
+                        uploaded_files.append(storage_path)
+
+                    except Exception:
+
+                        logger.exception(
+                            "HLS upload worker failed: %s",
+                            storage_path,
+                        )
+
+                        # Exiting the executor waits for active
+                        # uploads to finish before cleanup begins.
+                        for pending in futures:
+                            if not pending.done():
+                                pending.cancel()
+
+                        raise
+
+    except Exception:
+
+        logger.exception(
+            "HLS directory upload failed: video_id=%s attempt=%s",
+            video_id,
+            attempt_number,
+        )
+
+        raise
 
     master_storage_path = (
         f"{storage_prefix}/master.m3u8"
     )
 
+    elapsed = time.monotonic() - started_at
+
     logger.info(
-        "HLS upload completed: video_id=%s attempt=%s files=%s",
+        "HLS storage upload completed: video_id=%s "
+        "attempt=%s files=%s duration=%.2fs",
         video_id,
         attempt_number,
         len(uploaded_files),
+        elapsed,
     )
 
     return {
@@ -250,9 +357,8 @@ def upload_hls_directory(
         "file_count": len(uploaded_files),
         "storage_prefix": storage_prefix,
         "attempt_number": attempt_number,
+        "upload_seconds": round(elapsed, 2),
     }
-
-
 # ---------------------------------------------------------
 # LIST STORAGE OBJECTS
 # ---------------------------------------------------------
