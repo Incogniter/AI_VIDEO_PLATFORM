@@ -754,19 +754,11 @@ useEffect(() => {
 
           {/* Initial loading error */}
 
-          {isFetchNextPageError && (
+          {isVideosError && !isFetchNextPageError && (
             <div className="my-videos-state error">
-              <span>Could not load more videos.</span>
+              <span>Could not load your videos.</span>
 
-              <Button
-                size="small"
-                disabled={isFetchingNextPage}
-                onClick={() =>
-                  void fetchNextPage({
-                    cancelRefetch: false,
-                  })
-                }
-              >
+              <Button size="small" onClick={() => void refetchVideos()}>
                 Try again
               </Button>
             </div>
