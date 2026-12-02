@@ -1,19 +1,51 @@
 import { useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
-
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
 import { useProfile } from "../../hooks/useProfile";
 import { getDisplayName } from "../../auth/profile";
-
 import UserAvatar from "../UserAvatar/UserAvatar";
 import CommentItem, { type WatchComment } from "./CommentItem";
-
 import "./CommentsSection.css";
 
 type Props = {
   videoId: string;
 };
+
+type ReplyTarget = {
+  id: string;
+  author: string;
+} | null;
+
+function addReplyToComment(
+  comments: WatchComment[],
+  parentId: string,
+  reply: WatchComment,
+): WatchComment[] {
+  return comments.map((comment) => {
+    if (comment.id === parentId) {
+      return {
+        ...comment,
+        replies: [...(comment.replies ?? []), reply],
+      };
+    }
+
+    if (comment.replies?.length) {
+      return {
+        ...comment,
+        replies: addReplyToComment(comment.replies, parentId, reply),
+      };
+    }
+
+    return comment;
+  });
+}
+
+function countComments(comments: WatchComment[]): number {
+  return comments.reduce((total, comment) => {
+    return total + 1 + countComments(comment.replies ?? []);
+  }, 0);
+}
 
 export default function CommentsSection({ videoId }: Props) {
   const { user } = useAuth();
@@ -22,7 +54,7 @@ export default function CommentsSection({ videoId }: Props) {
 
   const [comments, setComments] = useState<WatchComment[]>([]);
   const [draft, setDraft] = useState("");
-  const [replyTo, setReplyTo] = useState("");
+  const [replyTo, setReplyTo] = useState<ReplyTarget>(null);
 
   const author = profile?.display_name?.trim() || getDisplayName(user) || "You";
 
@@ -33,27 +65,42 @@ export default function CommentsSection({ videoId }: Props) {
 
     if (!body || !user) return;
 
-    setComments((current) => [
-      {
-        id: `${videoId}-${Date.now()}`,
-        author,
-        body,
-        createdAt: "Just now",
-        avatarUrl: profile?.avatar_url,
-        isOwn: true,
-      },
-      ...current,
-    ]);
+    const newComment: WatchComment = {
+      id: `${videoId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      author,
+      body,
+      createdAt: "Just now",
+      avatarUrl: profile?.avatar_url,
+      isOwn: true,
+      replies: [],
+    };
+
+    setComments((current) => {
+      if (!replyTo) {
+        return [newComment, ...current];
+      }
+
+      return addReplyToComment(current, replyTo.id, newComment);
+    });
 
     setDraft("");
-    setReplyTo("");
+    setReplyTo(null);
+  }
+
+  function handleReply(selectedComment: WatchComment) {
+    setReplyTo({
+      id: selectedComment.id,
+      author: selectedComment.author,
+    });
+
+    setDraft("");
   }
 
   return (
     <section className="watch-comments" aria-labelledby="watch-comments-title">
       <div className="watch-comments-heading">
         <h2 id="watch-comments-title">Comments</h2>
-        <span>{comments.length}</span>
+        <span>{countComments(comments)}</span>
       </div>
 
       {user ? (
@@ -67,8 +114,11 @@ export default function CommentsSection({ videoId }: Props) {
           <div className="watch-comment-compose">
             {replyTo && (
               <div className="watch-replying">
-                Replying to {replyTo}
-                <button type="button" onClick={() => setReplyTo("")}>
+                <span>
+                  Replying to <strong>{replyTo.author}</strong>
+                </span>
+
+                <button type="button" onClick={() => setReplyTo(null)}>
                   Cancel
                 </button>
               </div>
@@ -77,7 +127,7 @@ export default function CommentsSection({ videoId }: Props) {
             <textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Add a comment..."
+              placeholder={replyTo ? "Write your reply..." : "Add a comment..."}
               rows={2}
               maxLength={2000}
               aria-label="Write a comment"
@@ -88,7 +138,7 @@ export default function CommentsSection({ videoId }: Props) {
 
               <button type="submit" disabled={!draft.trim()}>
                 <Send size={14} />
-                Comment
+                {replyTo ? "Reply" : "Comment"}
               </button>
             </div>
           </div>
@@ -110,7 +160,7 @@ export default function CommentsSection({ videoId }: Props) {
               key={comment.id}
               comment={comment}
               user={user}
-              onReply={setReplyTo}
+              onReply={handleReply}
             />
           ))}
         </div>

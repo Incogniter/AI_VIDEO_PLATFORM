@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Heart, MessageCircle } from "lucide-react";
-
 import type { User } from "@supabase/supabase-js";
 
 import UserAvatar from "../UserAvatar/UserAvatar";
@@ -14,15 +13,20 @@ export type WatchComment = {
   createdAt: string;
   avatarUrl?: string | null;
   isOwn?: boolean;
+  replies?: WatchComment[];
 };
 
 type Props = {
   comment: WatchComment;
   user: User | null;
-  onReply: (name: string) => void;
+  onReply: (comment: WatchComment) => void;
 };
 
-export default function CommentItem({ comment, user, onReply }: Props) {
+export default function CommentItem({
+  comment,
+  user,
+  onReply,
+}: Props) {
   const [liked, setLiked] = useState(false);
 
   return (
@@ -48,15 +52,34 @@ export default function CommentItem({ comment, user, onReply }: Props) {
             onClick={() => setLiked((value) => !value)}
             aria-pressed={liked}
           >
-            <Heart size={13} fill={liked ? "currentColor" : "none"} />
+            <Heart
+              size={13}
+              fill={liked ? "currentColor" : "none"}
+            />
             Like
           </button>
 
-          <button type="button" onClick={() => onReply(comment.author)}>
+          <button
+            type="button"
+            onClick={() => onReply(comment)}
+          >
             <MessageCircle size={13} />
             Reply
           </button>
         </div>
+
+        {comment.replies && comment.replies.length > 0 && (
+          <div className="watch-comment-replies">
+            {comment.replies.map((reply) => (
+              <CommentItem
+                key={reply.id}
+                comment={reply}
+                user={user}
+                onReply={onReply}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </article>
   );
