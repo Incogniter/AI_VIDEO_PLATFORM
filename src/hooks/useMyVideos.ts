@@ -2,6 +2,7 @@ import {
   useInfiniteQuery,
   useQuery,
   type InfiniteData,
+  type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 
 import {
@@ -20,7 +21,9 @@ const MY_VIDEOS_QUERY_KEY = ["my-videos"] as const;
 
 type MyVideosData = InfiniteData<VideoListResponse, number>;
 
-export function useMyVideos(options: UseMyVideosOptions = {}) {
+export function useMyVideos(
+  options: UseMyVideosOptions = {},
+): UseInfiniteQueryResult<MyVideosData, Error> {
   return useInfiniteQuery<
     VideoListResponse,
     Error,
@@ -30,14 +33,18 @@ export function useMyVideos(options: UseMyVideosOptions = {}) {
   >({
     queryKey: MY_VIDEOS_QUERY_KEY,
 
-    queryFn: ({ pageParam }) => getMyVideos(PAGE_SIZE, pageParam),
+    queryFn: ({ pageParam }) =>
+      getMyVideos(PAGE_SIZE, pageParam),
 
     initialPageParam: 0,
 
     getNextPageParam: (lastPage) => {
-      const nextOffset = lastPage.offset + lastPage.items.length;
+      const nextOffset =
+        lastPage.offset + lastPage.items.length;
 
-      return nextOffset < lastPage.total ? nextOffset : undefined;
+      return nextOffset < lastPage.total
+        ? nextOffset
+        : undefined;
     },
 
     enabled: options.enabled ?? true,

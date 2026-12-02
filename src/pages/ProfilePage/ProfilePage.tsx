@@ -109,21 +109,19 @@ export default function ProfilePage() {
     enabled: Boolean(user) && !isAuthLoading,
   });
 
-  const {
-    data: videosData,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    isLoading: isVideosLoading,
-    isError: isVideosError,
-    isSuccess: isVideosSuccess,
-    refetch: refetchVideos,
-  } = videosQuery;
+  const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const videos = videosData?.pages.flatMap((page) => page.items) ?? [];
+  const fetchNextPage = videosQuery.fetchNextPage;
+  const hasNextPage = videosQuery.hasNextPage;
+  const isFetching = videosQuery.isFetching;
+  const isFetchingNextPage = videosQuery.isFetchingNextPage;
+  const isFetchNextPageError = videosQuery.isFetchNextPageError;
 
+  const isVideosLoading = videosQuery.isLoading;
+  const isVideosError = videosQuery.isError;
+  const isVideosSuccess = videosQuery.isSuccess;
+
+  const refetchVideos = videosQuery.refetch;
   // --------------------------------------------------
   // Backend authentication status
   // --------------------------------------------------
@@ -561,50 +559,49 @@ export default function ProfilePage() {
   // Infinite scrolling
   // --------------------------------------------------
 
-  useEffect(() => {
-    const sentinel = loadMoreRef.current;
+useEffect(() => {
+  const sentinel = loadMoreRef.current;
 
-    if (!sentinel || !hasNextPage || isFetching || isFetchNextPageError) {
-      return;
-    }
+  if (!sentinel || !hasNextPage || isFetching || isFetchNextPageError) {
+    return;
+  }
 
-    const observer = new IntersectionObserver(
-      async ([entry]) => {
-        if (
-          !entry.isIntersecting ||
-          isLoadingMoreRef.current ||
-          !hasNextPage ||
-          isFetching
-        ) {
-          return;
-        }
+  const observer = new IntersectionObserver(
+    async ([entry]) => {
+      if (
+        !entry.isIntersecting ||
+        isLoadingMoreRef.current ||
+        !hasNextPage ||
+        isFetching
+      ) {
+        return;
+      }
 
-        isLoadingMoreRef.current = true;
+      isLoadingMoreRef.current = true;
 
-        try {
-          await fetchNextPage({
-            cancelRefetch: false,
-          });
-        } catch (fetchError) {
-          console.error("Could not load the next video page:", fetchError);
-        } finally {
-          isLoadingMoreRef.current = false;
-        }
-      },
-      {
-        root: null,
-        rootMargin: "300px",
-        threshold: 0,
-      },
-    );
+      try {
+        await fetchNextPage({
+          cancelRefetch: false,
+        });
+      } catch (error) {
+        console.error("Failed to load more videos:", error);
+      } finally {
+        isLoadingMoreRef.current = false;
+      }
+    },
+    {
+      root: null,
+      rootMargin: "300px",
+      threshold: 0,
+    },
+  );
 
-    observer.observe(sentinel);
+  observer.observe(sentinel);
 
-    return () => {
-      observer.disconnect();
-    };
-  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-
+  return () => {
+    observer.disconnect();
+  };
+}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
   // --------------------------------------------------
   // Authentication loading
   // --------------------------------------------------
@@ -757,11 +754,19 @@ export default function ProfilePage() {
 
           {/* Initial loading error */}
 
-          {isVideosError && (
+          {isFetchNextPageError && (
             <div className="my-videos-state error">
-              <span>Could not load your videos.</span>
+              <span>Could not load more videos.</span>
 
-              <Button size="small" onClick={() => void refetchVideos()}>
+              <Button
+                size="small"
+                disabled={isFetchingNextPage}
+                onClick={() =>
+                  void fetchNextPage({
+                    cancelRefetch: false,
+                  })
+                }
+              >
                 Try again
               </Button>
             </div>
