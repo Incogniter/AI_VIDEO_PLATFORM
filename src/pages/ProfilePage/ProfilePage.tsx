@@ -102,12 +102,11 @@ export default function ProfilePage() {
 
   const isLoadingMoreRef = useRef(false);
 
-  const videosQuery = useMyVideos({
-    enabled: Boolean(user) && !isAuthLoading,
-  });
+ const videosQuery = useMyVideos({
+   enabled: Boolean(user) && !isAuthLoading,
+ });
 
-  const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
-
+const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
   // --------------------------------------------------
   // Backend authentication status
   // --------------------------------------------------
@@ -912,18 +911,14 @@ export default function ProfilePage() {
 
               {/* Next-page error */}
 
-              {videosQuery.isFetchNextPageError && (
+              {videosQuery && videosQuery.isFetchNextPageError && (
                 <div className="my-videos-state error">
                   <span>Could not load more videos.</span>
 
                   <Button
                     size="small"
                     disabled={videosQuery.isFetchingNextPage}
-                    onClick={() =>
-                      void videosQuery.fetchNextPage({
-                        cancelRefetch: false,
-                      })
-                    }
+                    onClick={() => void videosQuery.fetchNextPage()}
                   >
                     Try again
                   </Button>
