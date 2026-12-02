@@ -1117,28 +1117,32 @@ def get_video_detail(
         video = db.execute(
             text("""
                 SELECT
-                    id,
-                    user_id,
-                    title,
-                    description,
-                    storage_path,
-                    thumbnail_path,
-                    original_filename,
-                    mime_type,
-                    size_bytes,
-                    duration_seconds,
-                    visibility,
-                    status,
-                    created_at,
-                    updated_at
-                FROM public.videos
-                WHERE id = :video_id
-                  AND status = 'ready'
+                    v.id,
+                    v.user_id,
+                    v.title,
+                    v.description,
+                    v.storage_path,
+                    v.thumbnail_path,
+                    v.original_filename,
+                    v.mime_type,
+                    v.size_bytes,
+                    v.duration_seconds,
+                    v.visibility,
+                    v.status,
+                    v.created_at,
+                    v.updated_at,
+                    p.display_name AS creator_display_name,
+                    p.avatar_url AS creator_avatar_url
+                FROM public.videos v
+                LEFT JOIN public.profiles p
+                    ON p.id = v.user_id
+                WHERE v.id = :video_id
+                  AND v.status = 'ready'
                   AND (
-                      visibility = 'public'
+                      v.visibility = 'public'
                       OR (
-                          visibility = 'private'
-                          AND user_id = :user_id
+                          v.visibility = 'private'
+                          AND v.user_id = :user_id
                       )
                   )
                 LIMIT 1
@@ -1184,6 +1188,11 @@ def get_video_detail(
 
         return {
             "video_id": str(video["id"]),
+            "creator_id": str(video["user_id"]),
+            "creator_display_name": (
+                video["creator_display_name"] or "Community creator"
+            ),
+            "creator_avatar_url": video["creator_avatar_url"],
             "title": video["title"],
             "description": video["description"] or "",
             "original_filename": video["original_filename"],
