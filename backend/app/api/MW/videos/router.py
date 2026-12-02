@@ -60,6 +60,11 @@ class VideoUploadCompleteResponse(BaseModel):
 
 class VideoSummaryResponse(BaseModel):
     video_id: UUID
+
+    creator_id: UUID | None = None
+    creator_display_name: str | None = None
+    creator_avatar_url: str | None = None
+
     title: str
     description: str
     original_filename: str | None
@@ -68,7 +73,9 @@ class VideoSummaryResponse(BaseModel):
     duration_seconds: float | None
     thumbnail_url: str | None = None
     video_url: str | None = None
+
     visibility: Literal["public", "private"]
+
     status: Literal[
         "uploading",
         "uploaded",
@@ -79,7 +86,6 @@ class VideoSummaryResponse(BaseModel):
 
     created_at: datetime
     updated_at: datetime
-
 class VideoListResponse(BaseModel):
     items: list[VideoSummaryResponse]
     total: int
