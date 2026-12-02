@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Heart,
   MessageCircle,
   ThumbsDown,
   ThumbsUp,
