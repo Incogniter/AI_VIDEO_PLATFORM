@@ -2,22 +2,30 @@ import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, FileVideo, MoreHorizontal } from "lucide-react";
 
-import { useVideos, useVideo } from "../../hooks/useVideos";
+import { useAuth } from "../../auth/AuthProvider";
 
-import { formatRelativeAge } from "../../utils/formatRelativeAge";
-
+import WatchMetadataEditor from "../../components/WatchMetadataEditor/WatchMetadataEditor";
 import VideoPlayer from "../../components/VideoPlayer/VideoPlayer";
 import CreatorInfo from "../../components/CreatorInfo/CreatorInfo";
 import VideoActions from "../../components/VideoActions/VideoActions";
 import CommentsSection from "../../components/CommentsSection/CommentsSection";
 
+import { useVideos, useVideo } from "../../hooks/useVideos";
+import { formatRelativeAge } from "../../utils/formatRelativeAge";
+
 import "./WatchPage.css";
 
 export default function WatchPage() {
-  const { videoId = "" } = useParams<{ videoId: string }>();
+  const { videoId = "" } = useParams<{
+    videoId: string;
+  }>();
 
+  const { user } = useAuth();
+
+  // Current video
   const { data: video, isLoading, isError } = useVideo(videoId);
 
+  // Related videos
   const videosQuery = useVideos("");
 
   const videos = useMemo(
@@ -25,15 +33,20 @@ export default function WatchPage() {
     [videosQuery.data],
   );
 
-  const relatedVideos = videos
-    .filter(
-      (item) =>
-        item.video_id !== videoId &&
-        item.visibility === "public" &&
-        item.status === "ready",
-    )
-    .slice(0, 5);
+  const relatedVideos = useMemo(
+    () =>
+      videos
+        .filter(
+          (item) =>
+            item.video_id !== videoId &&
+            item.visibility === "public" &&
+            item.status === "ready",
+        )
+        .slice(0, 5),
+    [videos, videoId],
+  );
 
+  // Loading state
   if (isLoading) {
     return (
       <div className="watch-state">
@@ -43,6 +56,7 @@ export default function WatchPage() {
     );
   }
 
+  // Error / unavailable state
   if (isError || !video) {
     return (
       <div className="watch-state watch-not-found">
@@ -63,8 +77,12 @@ export default function WatchPage() {
     );
   }
 
+  // Only the video owner can edit metadata.
+  const isVideoOwner = Boolean(user?.id) && user?.id === video.creator_id;
+
   return (
     <div className="watch-page">
+      {/* Top navigation */}
       <div className="watch-topline">
         <Link to="/explore" className="watch-back-link">
           <ArrowLeft size={15} />
@@ -81,7 +99,9 @@ export default function WatchPage() {
       </div>
 
       <div className="watch-layout">
+        {/* Main video content */}
         <main className="watch-main">
+          {/* Video player */}
           <VideoPlayer
             videoId={video.video_id}
             title={video.title}
@@ -90,9 +110,11 @@ export default function WatchPage() {
             visibility={video.visibility}
           />
 
+          {/* Video information */}
           <div className="watch-video-heading">
             <div className="watch-video-tags">
               <span>COMMUNITY VIDEO</span>
+
               <span>{video.visibility.toUpperCase()}</span>
             </div>
 
@@ -103,35 +125,52 @@ export default function WatchPage() {
             </p>
 
             <div className="watch-video-meta">
-              {formatRelativeAge(video.created_at)}
+              <span>{formatRelativeAge(video.created_at)}</span>
 
               <span>·</span>
 
-              {video.duration_seconds
-                ? `${Math.floor(video.duration_seconds / 60)} min`
-                : "Duration unavailable"}
+              <span>
+                {video.duration_seconds
+                  ? `${Math.floor(video.duration_seconds / 60)} min`
+                  : "Duration unavailable"}
+              </span>
             </div>
+
+            {/* Owner-only metadata editing */}
+            {isVideoOwner && (
+              <div className="watch-metadata-edit">
+                <WatchMetadataEditor
+                  videoId={video.video_id}
+                  title={video.title}
+                  description={video.description ?? ""}
+                />
+              </div>
+            )}
           </div>
 
+          {/* Creator and video actions */}
           <div className="watch-creator-actions">
             <CreatorInfo
               creatorId={video.creator_id ?? ""}
               displayName={video.creator_display_name || "Community creator"}
               avatarUrl={video.creator_avatar_url}
             />
-            <VideoActions videoId={video.video_id} title={video.title} />{" "}
+
+            <VideoActions videoId={video.video_id} title={video.title} />
           </div>
 
+          {/* Comments and replies */}
           <CommentsSection videoId={video.video_id} />
         </main>
 
+        {/* Related videos */}
         <aside className="watch-related">
           <div className="watch-related-heading">
             <h2>Up next</h2>
             <span>Related videos</span>
           </div>
 
-          {relatedVideos.length ? (
+          {relatedVideos.length > 0 ? (
             relatedVideos.map((item) => (
               <Link
                 to={`/watch/${item.video_id}`}

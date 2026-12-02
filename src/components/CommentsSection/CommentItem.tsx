@@ -1,83 +1,235 @@
 import { useState } from "react";
-import { Heart, MessageCircle } from "lucide-react";
+import {
+  Heart,
+  MessageCircle,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+} from "lucide-react";
+
 import type { User } from "@supabase/supabase-js";
+
+import { useAuthDialog } from "../../auth/AuthDialogProvider";
+
+import {
+  useCommentReplies,
+  useCommentReactions,
+  useDeleteComment,
+  useRemoveCommentReaction,
+  useSetCommentReaction,
+} from "../../hooks/useWatch";
+
+import type { WatchComment as ApiComment } from "../../api/watch";
 
 import UserAvatar from "../UserAvatar/UserAvatar";
 
 import "./CommentItem.css";
 
-export type WatchComment = {
-  id: string;
-  author: string;
-  body: string;
-  createdAt: string;
-  avatarUrl?: string | null;
-  isOwn?: boolean;
-  replies?: WatchComment[];
+type Props = {
+  comment: ApiComment;
+  videoId: string;
+  user: User | null;
+  onReply: (commentId: string, author: string) => void;
 };
 
-type Props = {
-  comment: WatchComment;
-  user: User | null;
-  onReply: (comment: WatchComment) => void;
-};
+function formatCommentDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 export default function CommentItem({
   comment,
+  videoId,
   user,
   onReply,
 }: Props) {
-  const [liked, setLiked] = useState(false);
+  const { requestAuth } = useAuthDialog();
+
+  const [showReplies, setShowReplies] = useState(false);
+
+  const {
+    data: repliesData,
+    refetch: loadReplies,
+    isFetching: repliesLoading,
+  } = useCommentReplies(comment.id);
+
+  const { data: reactions, isLoading: reactionsLoading } = useCommentReactions(
+    comment.id,
+  );
+
+  const setReaction = useSetCommentReaction(comment.id);
+  const removeReaction = useRemoveCommentReaction(comment.id);
+  const deleteComment = useDeleteComment(videoId);
+
+  const author = comment.display_name || "Community member";
+
+  const myReaction = reactions?.my_reaction ?? null;
+
+  const isOwnComment = user?.id === comment.user_id;
+
+  const likes = reactions?.likes ?? 0;
+  const dislikes = reactions?.dislikes ?? 0;
+
+  const replies = repliesData?.items ?? [];
+
+  async function toggleReaction(reaction: "like" | "dislike") {
+    if (!user) {
+      requestAuth();
+      return;
+    }
+
+    if (setReaction.isPending || removeReaction.isPending) {
+      return;
+    }
+
+    try {
+      if (myReaction === reaction) {
+        await removeReaction.mutateAsync();
+      } else {
+        await setReaction.mutateAsync(reaction);
+      }
+    } catch (error) {
+      console.error("Could not update comment reaction:", error);
+    }
+  }
+
+  async function toggleReplies() {
+    const next = !showReplies;
+
+    setShowReplies(next);
+
+    if (next && !repliesData) {
+      await loadReplies();
+    }
+  }
+
+  async function handleDelete() {
+    if (!window.confirm("Delete this comment?")) {
+      return;
+    }
+
+    try {
+      await deleteComment.mutateAsync(comment.id);
+    } catch (error) {
+      console.error("Could not delete comment:", error);
+    }
+  }
 
   return (
     <article className="watch-comment">
-      <UserAvatar
-        user={comment.isOwn ? user : null}
-        name={comment.author}
-        avatarUrl={comment.avatarUrl}
-      />
+      <UserAvatar user={null} name={author} avatarUrl={comment.avatar_url} />
 
       <div className="watch-comment-main">
         <div className="watch-comment-heading">
-          <strong>{comment.author}</strong>
-          <time>{comment.createdAt}</time>
+          <strong>{author}</strong>
+
+          <time dateTime={comment.created_at}>
+            {formatCommentDate(comment.created_at)}
+          </time>
         </div>
 
-        <p>{comment.body}</p>
+        <p>{comment.content}</p>
 
         <div className="watch-comment-actions">
           <button
             type="button"
-            className={liked ? "liked" : ""}
-            onClick={() => setLiked((value) => !value)}
-            aria-pressed={liked}
+            className={myReaction === "like" ? "liked" : ""}
+            onClick={() => toggleReaction("like")}
+            disabled={
+              reactionsLoading ||
+              setReaction.isPending ||
+              removeReaction.isPending
+            }
+            aria-pressed={myReaction === "like"}
           >
-            <Heart
+            <ThumbsUp
               size={13}
-              fill={liked ? "currentColor" : "none"}
+              fill={myReaction === "like" ? "currentColor" : "none"}
             />
-            Like
+            {likes}
           </button>
 
           <button
             type="button"
-            onClick={() => onReply(comment)}
+            className={myReaction === "dislike" ? "liked" : ""}
+            onClick={() => toggleReaction("dislike")}
+            disabled={
+              reactionsLoading ||
+              setReaction.isPending ||
+              removeReaction.isPending
+            }
+            aria-pressed={myReaction === "dislike"}
           >
+            <ThumbsDown
+              size={13}
+              fill={myReaction === "dislike" ? "currentColor" : "none"}
+            />
+            {dislikes}
+          </button>
+
+          <button type="button" onClick={() => onReply(comment.id, author)}>
             <MessageCircle size={13} />
             Reply
           </button>
+
+          {comment.reply_count ? (
+            <button type="button" onClick={toggleReplies}>
+              {showReplies ? "Hide" : "View"} {comment.reply_count}{" "}
+              {comment.reply_count === 1 ? "reply" : "replies"}
+            </button>
+          ) : null}
+
+          {isOwnComment && (
+            <button
+              type="button"
+              className="watch-comment-delete"
+              onClick={handleDelete}
+              disabled={deleteComment.isPending}
+              aria-label="Delete comment"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
 
-        {comment.replies && comment.replies.length > 0 && (
+        {setReaction.isError || removeReaction.isError ? (
+          <span className="watch-comment-error" role="alert">
+            Could not update reaction.
+          </span>
+        ) : null}
+
+        {deleteComment.isError ? (
+          <span className="watch-comment-error" role="alert">
+            Could not delete comment.
+          </span>
+        ) : null}
+
+        {showReplies && (
           <div className="watch-comment-replies">
-            {comment.replies.map((reply) => (
-              <CommentItem
-                key={reply.id}
-                comment={reply}
-                user={user}
-                onReply={onReply}
-              />
-            ))}
+            {repliesLoading ? (
+              <span>Loading replies...</span>
+            ) : replies.length ? (
+              replies.map((reply) => (
+                <CommentItem
+                  key={reply.id}
+                  comment={reply}
+                  videoId={videoId}
+                  user={user}
+                  onReply={onReply}
+                />
+              ))
+            ) : (
+              <span>No replies yet.</span>
+            )}
           </div>
         )}
       </div>

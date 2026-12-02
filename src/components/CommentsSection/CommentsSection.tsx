@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
+
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
 import { useProfile } from "../../hooks/useProfile";
 import { getDisplayName } from "../../auth/profile";
+
+import { useComments, useCreateComment } from "../../hooks/useWatch";
+
 import UserAvatar from "../UserAvatar/UserAvatar";
-import CommentItem, { type WatchComment } from "./CommentItem";
+import CommentItem from "./CommentItem";
+
 import "./CommentsSection.css";
 
 type Props = {
@@ -17,80 +22,62 @@ type ReplyTarget = {
   author: string;
 } | null;
 
-function addReplyToComment(
-  comments: WatchComment[],
-  parentId: string,
-  reply: WatchComment,
-): WatchComment[] {
-  return comments.map((comment) => {
-    if (comment.id === parentId) {
-      return {
-        ...comment,
-        replies: [...(comment.replies ?? []), reply],
-      };
-    }
-
-    if (comment.replies?.length) {
-      return {
-        ...comment,
-        replies: addReplyToComment(comment.replies, parentId, reply),
-      };
-    }
-
-    return comment;
-  });
-}
-
-function countComments(comments: WatchComment[]): number {
-  return comments.reduce((total, comment) => {
-    return total + 1 + countComments(comment.replies ?? []);
-  }, 0);
-}
-
 export default function CommentsSection({ videoId }: Props) {
   const { user } = useAuth();
   const { requestAuth } = useAuthDialog();
   const { data: profile } = useProfile();
 
-  const [comments, setComments] = useState<WatchComment[]>([]);
+  const {
+    data: commentsData,
+    isLoading,
+    isError,
+    refetch,
+  } = useComments(videoId);
+
+  const createComment = useCreateComment(videoId);
+
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ReplyTarget>(null);
 
+  const comments = commentsData?.items ?? [];
+  const total = commentsData?.total ?? 0;
+
   const author = profile?.display_name?.trim() || getDisplayName(user) || "You";
 
-  function submitComment(event: FormEvent<HTMLFormElement>) {
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const body = draft.trim();
+    const content = draft.trim();
 
-    if (!body || !user) return;
+    if (!content) return;
 
-    const newComment: WatchComment = {
-      id: `${videoId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      author,
-      body,
-      createdAt: "Just now",
-      avatarUrl: profile?.avatar_url,
-      isOwn: true,
-      replies: [],
-    };
+    if (!user) {
+      requestAuth();
+      return;
+    }
 
-    setComments((current) => {
-      if (!replyTo) {
-        return [newComment, ...current];
-      }
+    try {
+      await createComment.mutateAsync({
+        content,
+        parentId: replyTo?.id ?? null,
+      });
 
-      return addReplyToComment(current, replyTo.id, newComment);
-    });
-
-    setDraft("");
-    setReplyTo(null);
+      setDraft("");
+      setReplyTo(null);
+    } catch (error) {
+      console.error("Could not create comment:", error);
+    }
   }
 
-  function handleReply(selectedComment: WatchComment) {
+  function handleReply(commentId: string, commentAuthor: string) {
+    if (!user) {
+      requestAuth();
+      return;
+    }
+
     setReplyTo({
-      id: selectedComment.id,
-      author: selectedComment.author,
+      id: commentId,
+      author: commentAuthor,
     });
 
     setDraft("");
@@ -100,7 +87,7 @@ export default function CommentsSection({ videoId }: Props) {
     <section className="watch-comments" aria-labelledby="watch-comments-title">
       <div className="watch-comments-heading">
         <h2 id="watch-comments-title">Comments</h2>
-        <span>{countComments(comments)}</span>
+        <span>{total}</span>
       </div>
 
       {user ? (
@@ -129,16 +116,24 @@ export default function CommentsSection({ videoId }: Props) {
               onChange={(event) => setDraft(event.target.value)}
               placeholder={replyTo ? "Write your reply..." : "Add a comment..."}
               rows={2}
-              maxLength={2000}
+              maxLength={5000}
               aria-label="Write a comment"
             />
 
             <div className="watch-comment-submit-row">
-              <span>{draft.length}/2000</span>
+              <span>{draft.length}/5000</span>
 
-              <button type="submit" disabled={!draft.trim()}>
+              <button
+                type="submit"
+                disabled={!draft.trim() || createComment.isPending}
+              >
                 <Send size={14} />
-                {replyTo ? "Reply" : "Comment"}
+
+                {createComment.isPending
+                  ? "Posting..."
+                  : replyTo
+                    ? "Reply"
+                    : "Comment"}
               </button>
             </div>
           </div>
@@ -153,12 +148,29 @@ export default function CommentsSection({ videoId }: Props) {
         </div>
       )}
 
-      {comments.length > 0 ? (
+      {createComment.isError && (
+        <p className="watch-comment-error" role="alert">
+          Could not post your comment. Please try again.
+        </p>
+      )}
+
+      {isLoading ? (
+        <div className="watch-comments-status">Loading comments...</div>
+      ) : isError ? (
+        <div className="watch-comments-status">
+          <p>Could not load comments.</p>
+
+          <button type="button" onClick={() => refetch()}>
+            Try again
+          </button>
+        </div>
+      ) : comments.length > 0 ? (
         <div className="watch-comment-list">
           {comments.map((comment) => (
             <CommentItem
               key={comment.id}
               comment={comment}
+              videoId={videoId}
               user={user}
               onReply={handleReply}
             />
@@ -173,11 +185,6 @@ export default function CommentsSection({ videoId }: Props) {
           <p>Be the first to share what you think about this video.</p>
         </div>
       )}
-
-      <p className="watch-comments-preview-note">
-        Comments are currently a local preview and will be saved once comments
-        are connected.
-      </p>
     </section>
   );
 }

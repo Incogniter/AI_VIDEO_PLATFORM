@@ -4,14 +4,18 @@ import {
   createComment,
   deleteComment,
   getComments,
+  getCommentReactions,
   getNotifications,
   getReplies,
   getSubscription,
   getVideoProgress,
   getVideoReactions,
+  markAllNotificationsRead,
   markNotificationRead,
+  removeCommentReaction,
   removeVideoReaction,
   saveVideoProgress,
+  setCommentReaction,
   setVideoReaction,
   subscribeToCreator,
   unsubscribeFromCreator,
@@ -33,8 +37,12 @@ export const watchKeys = {
 
   replies: (id: string) => ["watch", "replies", id] as const,
 
+  commentReactions: (id: string) => ["watch", "comment-reactions", id] as const,
+
   notifications: ["watch", "notifications"] as const,
 };
+
+// PROGRESS
 
 export function useWatchProgress(videoId: string, enabled = true) {
   return useQuery({
@@ -56,13 +64,13 @@ export function useSaveWatchProgress(videoId: string) {
       completed: boolean;
     }) => saveVideoProgress(videoId, payload),
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: watchKeys.progress(videoId),
-      });
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.progress(videoId), data);
     },
   });
 }
+
+// VIDEO REACTIONS
 
 export function useVideoReactions(videoId: string) {
   return useQuery({
@@ -80,9 +88,11 @@ export function useSetVideoReaction(videoId: string) {
     mutationFn: (reaction: "like" | "dislike") =>
       setVideoReaction(videoId, reaction),
 
-    onSuccess: () => {
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.reactions(videoId), data);
+
       queryClient.invalidateQueries({
-        queryKey: watchKeys.reactions(videoId),
+        queryKey: watchKeys.notifications,
       });
     },
   });
@@ -94,13 +104,13 @@ export function useRemoveVideoReaction(videoId: string) {
   return useMutation({
     mutationFn: () => removeVideoReaction(videoId),
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: watchKeys.reactions(videoId),
-      });
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.reactions(videoId), data);
     },
   });
 }
+
+// SUBSCRIPTIONS
 
 export function useCreatorSubscription(creatorId: string) {
   return useQuery({
@@ -115,16 +125,13 @@ export function useToggleSubscription(creatorId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (subscribed: boolean) => {
-      return subscribed
+    mutationFn: (subscribed: boolean) =>
+      subscribed
         ? unsubscribeFromCreator(creatorId)
-        : subscribeToCreator(creatorId);
-    },
+        : subscribeToCreator(creatorId),
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: watchKeys.subscription(creatorId),
-      });
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.subscription(creatorId), data);
 
       queryClient.invalidateQueries({
         queryKey: watchKeys.notifications,
@@ -133,10 +140,12 @@ export function useToggleSubscription(creatorId: string) {
   });
 }
 
+// COMMENTS
+
 export function useComments(videoId: string) {
   return useQuery({
     queryKey: watchKeys.comments(videoId),
-    queryFn: () => getComments(videoId),
+    queryFn: () => getComments(videoId, 50, 0),
     enabled: Boolean(videoId),
     staleTime: 15_000,
   });
@@ -145,8 +154,8 @@ export function useComments(videoId: string) {
 export function useCommentReplies(commentId: string) {
   return useQuery({
     queryKey: watchKeys.replies(commentId),
-    queryFn: () => getReplies(commentId),
-    enabled: Boolean(commentId),
+    queryFn: () => getReplies(commentId, 50, 0),
+    enabled: false,
     staleTime: 15_000,
   });
 }
@@ -155,21 +164,16 @@ export function useCreateComment(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      body,
-      parentId,
-    }: {
-      body: string;
-      parentId?: string | null;
-    }) => createComment(videoId, body, parentId),
+    mutationFn: (variables: { content: string; parentId?: string | null }) =>
+      createComment(videoId, variables.content, variables.parentId),
 
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({
         queryKey: watchKeys.comments(videoId),
       });
 
       if (variables.parentId) {
-        queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: watchKeys.replies(variables.parentId),
         });
       }
@@ -187,18 +191,61 @@ export function useDeleteComment(videoId: string) {
   return useMutation({
     mutationFn: (commentId: string) => deleteComment(commentId),
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
         queryKey: watchKeys.comments(videoId),
+      });
+
+      queryClient.invalidateQueries({
+        queryKey: ["watch", "replies"],
       });
     },
   });
 }
 
-export function useNotifications() {
+// COMMENT REACTIONS
+
+export function useCommentReactions(commentId: string) {
+  return useQuery({
+    queryKey: watchKeys.commentReactions(commentId),
+    queryFn: () => getCommentReactions(commentId),
+    enabled: Boolean(commentId),
+    staleTime: 15_000,
+  });
+}
+
+export function useSetCommentReaction(commentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (reaction: "like" | "dislike") =>
+      setCommentReaction(commentId, reaction),
+
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.commentReactions(commentId), data);
+    },
+  });
+}
+
+export function useRemoveCommentReaction(commentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => removeCommentReaction(commentId),
+
+    onSuccess: (data) => {
+      queryClient.setQueryData(watchKeys.commentReactions(commentId), data);
+    },
+  });
+}
+
+// NOTIFICATIONS
+
+export function useNotifications(enabled = true) {
   return useQuery({
     queryKey: watchKeys.notifications,
-    queryFn: getNotifications,
+    queryFn: () => getNotifications(),
+    enabled,
     staleTime: 15_000,
     refetchInterval: 30_000,
   });
@@ -218,6 +265,22 @@ export function useMarkNotificationRead() {
     },
   });
 }
+
+export function useMarkAllNotificationsRead() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: markAllNotificationsRead,
+
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: watchKeys.notifications,
+      });
+    },
+  });
+}
+
+// VIDEO METADATA
 
 export function useUpdateVideoMetadata(videoId: string) {
   const queryClient = useQueryClient();
