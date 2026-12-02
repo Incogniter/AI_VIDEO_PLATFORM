@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -13,9 +13,12 @@ import { FileVideo2, Upload, X } from "lucide-react";
 import {
   cancelVideoUpload,
   uploadVideoDirectly,
+  UploadCancelledError,
   type VideoUploadSession,
   type VideoVisibility,
 } from "../../api/videoUploads";
+
+import { ApiError } from "../../api/client";
 
 import {
   UPLOAD_LIMITS,
@@ -31,33 +34,41 @@ type Props = {
   onClose: () => void;
 };
 
+type TusUploadHandle = {
+  abort: () => Promise<void>;
+};
+
 export default function UploadDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient();
 
+  // Form state
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<VideoVisibility>("private");
 
+  // Upload state
   const [uploadProgress, setUploadProgress] = useState(0);
-
   const [uploadSession, setUploadSession] = useState<VideoUploadSession | null>(
     null,
   );
 
-  const [uploadHandle, setUploadHandle] = useState<{
-    abort: () => Promise<void>;
-  } | null>(null);
-
   const [isCancelling, setIsCancelling] = useState(false);
+
+  // Keep cancellation and upload references outside React render state.
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const activeUploadPromiseRef = useRef<Promise<unknown> | null>(null);
+  const uploadHandleRef = useRef<TusUploadHandle | null>(null);
+  const uploadSessionRef = useRef<VideoUploadSession | null>(null);
+  const isCancellingRef = useRef(false);
 
   const mutation = useMutation({
     mutationFn: uploadVideoDirectly,
 
     onSuccess: async () => {
-      setUploadProgress(100);
-
+      // Completion may win the race against cancellation.
+      // Do not close or reset the dialog while cancellation is running.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["my-videos"],
@@ -67,44 +78,87 @@ export default function UploadDialog({ open, onClose }: Props) {
         }),
       ]);
 
+      if (isCancellingRef.current) {
+        return;
+      }
+
+      setUploadProgress(100);
+
       setUploadSession(null);
-      setUploadHandle(null);
+      uploadSessionRef.current = null;
+
+      uploadHandleRef.current = null;
+      abortControllerRef.current = null;
 
       onClose();
     },
 
-    onError: () => {
-      setUploadHandle(null);
+    onError: (error) => {
+      uploadHandleRef.current = null;
+
+      if (error instanceof UploadCancelledError) {
+        return;
+      }
+
+      console.error("[UploadDialog] Upload failed:", error);
     },
   });
 
-  // Reset dialog when closed
-  useEffect(() => {
-    if (!open) {
-      setFile(null);
-      setFileError("");
-      setTitle("");
-      setDescription("");
-      setVisibility("private");
-      setUploadProgress(0);
-      setUploadSession(null);
-      setUploadHandle(null);
-      setIsCancelling(false);
+  function updateUploadSession(session: VideoUploadSession) {
+    uploadSessionRef.current = session;
+    setUploadSession(session);
+  }
 
-      mutation.reset();
-    }
+  function updateUploadHandle(handle: TusUploadHandle) {
+    uploadHandleRef.current = handle;
+  }
+
+  function clearUploadSession() {
+    uploadSessionRef.current = null;
+    uploadHandleRef.current = null;
+
+    setUploadSession(null);
+    setUploadProgress(0);
+  }
+
+  // Reset dialog when closed.
+  useEffect(() => {
+    if (open) return;
+
+    // Avoid resetting an upload while cancellation is still running.
+    if (isCancellingRef.current) return;
+
+    setFile(null);
+    setFileError("");
+    setTitle("");
+    setDescription("");
+    setVisibility("private");
+
+    setUploadProgress(0);
+    setUploadSession(null);
+    setIsCancelling(false);
+
+    uploadSessionRef.current = null;
+    uploadHandleRef.current = null;
+    abortControllerRef.current = null;
+    activeUploadPromiseRef.current = null;
+
+    mutation.reset();
   }, [open]);
 
-  // Start upload
+  // Start upload.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!file) return;
+    if (!file || mutation.isPending || isCancellingRef.current) {
+      return;
+    }
 
     if (file.size > UPLOAD_LIMITS.videoFileBytes) {
       setFileError(
         `Choose a video that is ${UPLOAD_LIMITS.videoFileMegabytes} MB or smaller.`,
       );
+
       setFile(null);
       return;
     }
@@ -112,7 +166,11 @@ export default function UploadDialog({ open, onClose }: Props) {
     setFileError("");
     setUploadProgress(0);
 
-    mutation.mutate({
+    const abortController = new AbortController();
+
+    abortControllerRef.current = abortController;
+
+    const uploadPromise = mutation.mutateAsync({
       file,
 
       metadata: {
@@ -124,32 +182,54 @@ export default function UploadDialog({ open, onClose }: Props) {
         visibility,
       },
 
-      previousSession: uploadSession,
+      previousSession: uploadSessionRef.current,
+
+      signal: abortController.signal,
 
       onProgress: (percentage) => {
+        if (abortController.signal.aborted) return;
+
         setUploadProgress(percentage);
       },
 
-      onSession: setUploadSession,
+      onSession: updateUploadSession,
 
-      onUploadCreated: setUploadHandle,
+      onUploadCreated: updateUploadHandle,
 
-      onSessionCleared: () => {
-        setUploadSession(null);
-        setUploadHandle(null);
-        setUploadProgress(0);
-      },
+      onSessionCleared: clearUploadSession,
     });
+
+    activeUploadPromiseRef.current = uploadPromise;
+
+    void uploadPromise
+      .catch((error) => {
+        if (error instanceof UploadCancelledError) {
+          console.info("[UploadDialog] Upload cancellation completed.");
+          return;
+        }
+
+        console.error("[UploadDialog] Upload operation failed:", error);
+      })
+      .finally(() => {
+        if (activeUploadPromiseRef.current === uploadPromise) {
+          activeUploadPromiseRef.current = null;
+        }
+
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
+
+        uploadHandleRef.current = null;
+      });
   }
 
-  // Select video
+  // Select video.
   function selectFile(selectedFile?: File) {
     setFileError("");
 
     if (selectedFile && selectedFile.size > UPLOAD_LIMITS.videoFileBytes) {
       setFile(null);
-      setUploadSession(null);
-      setUploadProgress(0);
+      clearUploadSession();
 
       setFileError(
         `This video is larger than the ${UPLOAD_LIMITS.videoFileMegabytes} MB upload limit.`,
@@ -166,63 +246,168 @@ export default function UploadDialog({ open, onClose }: Props) {
       selectedFile.size !== file?.size ||
       selectedFile.lastModified !== file?.lastModified
     ) {
-      setUploadSession(null);
-      setUploadProgress(0);
+      clearUploadSession();
       mutation.reset();
     }
   }
 
-  // Cancel upload
+  // Cancel upload.
   async function handleCancelUpload() {
-    if (isCancelling) return;
+    if (isCancellingRef.current) return;
 
+    isCancellingRef.current = true;
     setIsCancelling(true);
+    setFileError("");
 
     try {
-      if (uploadHandle) {
-        await uploadHandle.abort();
+      const abortController = abortControllerRef.current;
+      const activeUploadPromise = activeUploadPromiseRef.current;
+      const activeUploadHandle = uploadHandleRef.current;
+
+      // 1. Signal cancellation to uploadVideoDirectly.
+      // This also handles cancellation while initiation is pending.
+      if (abortController && !abortController.signal.aborted) {
+        abortController.abort();
       }
 
-      if (uploadSession) {
-        await cancelVideoUpload(uploadSession.video_id);
+      // 2. Abort the active TUS upload if it has been created.
+      if (activeUploadHandle) {
+        try {
+          await activeUploadHandle.abort();
+        } catch (error) {
+          console.warn("[UploadDialog] TUS abort encountered an error:", error);
+        }
       }
 
-      await queryClient.invalidateQueries({
-        queryKey: ["my-videos"],
-      });
+      // 3. Wait for uploadVideoDirectly to finish backend cleanup.
+      if (activeUploadPromise) {
+        try {
+          await activeUploadPromise;
+        } catch (error) {
+          if (!(error instanceof UploadCancelledError)) {
+            console.warn("[UploadDialog] Upload stopped with an error:", error);
+          }
+        }
+      }
 
+      // 4. If a session remains, make one final cancellation attempt.
+      const remainingSession = uploadSessionRef.current;
+
+      if (remainingSession) {
+        try {
+          await cancelVideoUpload(remainingSession.video_id);
+
+          console.info(
+            "[UploadDialog] Remaining session cancelled:",
+            remainingSession.video_id,
+          );
+        } catch (error) {
+          console.warn(
+            "[UploadDialog] Final session cleanup attempt failed:",
+            error,
+          );
+
+          // Completion may have won the race. A 409 means the backend
+          // no longer considers this an active upload.
+          if (error instanceof ApiError && error.status === 409) {
+            setFileError(
+              "Upload completed and processing has started. You can track its status in My Videos.",
+            );
+
+            setUploadSession(null);
+            uploadSessionRef.current = null;
+            uploadHandleRef.current = null;
+
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["my-videos"],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["videos"],
+              }),
+            ]);
+
+            return;
+          }
+
+          if (error instanceof ApiError && error.status === 404) {
+            // The backend session was already removed.
+            clearUploadSession();
+          } else {
+            setFileError(
+              "Could not confirm cancellation. Refresh your videos to check the upload status.",
+            );
+
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["my-videos"],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["videos"],
+              }),
+            ]);
+
+            return;
+          }
+        }
+      }
+
+      // 5. Refresh video data.
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["my-videos"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["videos"],
+        }),
+      ]);
+
+      // 6. Reset upload state.
       mutation.reset();
 
       setFile(null);
-      setUploadSession(null);
-      setUploadHandle(null);
+      setFileError("");
       setUploadProgress(0);
+
+      setUploadSession(null);
+
+      uploadSessionRef.current = null;
+      uploadHandleRef.current = null;
+      abortControllerRef.current = null;
+      activeUploadPromiseRef.current = null;
 
       onClose();
     } catch (error) {
-      console.error("Video cancellation failed:", error);
+      console.error("[UploadDialog] Video cancellation failed:", error);
 
       setFileError("Could not cancel the upload completely. Please retry.");
     } finally {
+      isCancellingRef.current = false;
       setIsCancelling(false);
     }
   }
+
+  function handleDialogClose() {
+    if (isCancellingRef.current) return;
+
+    if (mutation.isPending || uploadSessionRef.current) {
+      void handleCancelUpload();
+      return;
+    }
+
+    onClose();
+  }
+
+  const uploadInProgress = mutation.isPending || Boolean(uploadSession);
 
   return (
     <Dialog
       className="upload-dialog"
       open={open}
-      onClose={() => {
-        if (isCancelling) return;
-
-        if (mutation.isPending || uploadSession) {
-          void handleCancelUpload();
-        } else {
-          onClose();
-        }
-      }}
+      onClose={handleDialogClose}
       fullWidth
       maxWidth="sm"
+      disableEscapeKeyDown={isCancelling}
     >
       <form onSubmit={submit}>
         {/* Dialog header */}
@@ -254,7 +439,7 @@ export default function UploadDialog({ open, onClose }: Props) {
               type="file"
               accept={VIDEO_UPLOAD_ACCEPT}
               required
-              disabled={mutation.isPending}
+              disabled={mutation.isPending || isCancelling}
               onChange={(event) => {
                 const selectedFile = event.target.files?.[0];
 
@@ -308,7 +493,7 @@ export default function UploadDialog({ open, onClose }: Props) {
               onChange={(event) => setTitle(event.target.value)}
               required
               maxLength={UPLOAD_LIMITS.title}
-              disabled={Boolean(uploadSession)}
+              disabled={Boolean(uploadSession) || mutation.isPending}
               placeholder="Give your video a clear title"
             />
 
@@ -328,7 +513,7 @@ export default function UploadDialog({ open, onClose }: Props) {
               onChange={(event) => setDescription(event.target.value)}
               required
               maxLength={UPLOAD_LIMITS.description}
-              disabled={Boolean(uploadSession)}
+              disabled={Boolean(uploadSession) || mutation.isPending}
               rows={4}
               placeholder="What should viewers know about this video?"
             />
@@ -360,7 +545,7 @@ export default function UploadDialog({ open, onClose }: Props) {
             </small>
           </label>
 
-          {/* File validation error */}
+          {/* File validation and cancellation errors */}
           {fileError && (
             <p className="upload-error" role="alert">
               {fileError}
@@ -372,7 +557,7 @@ export default function UploadDialog({ open, onClose }: Props) {
             date and duration are recorded during processing.
           </p>
 
-          {/* LIVE UPLOAD PROGRESS */}
+          {/* Live upload progress */}
           {mutation.isPending && (
             <div
               className="upload-progress-panel"
@@ -380,7 +565,9 @@ export default function UploadDialog({ open, onClose }: Props) {
               aria-live="polite"
             >
               <div className="upload-progress-heading">
-                <strong>Uploading video</strong>
+                <strong>
+                  {isCancelling ? "Cancelling upload" : "Uploading video"}
+                </strong>
 
                 <span>{uploadProgress}%</span>
               </div>
@@ -391,24 +578,27 @@ export default function UploadDialog({ open, onClose }: Props) {
                 value={uploadProgress}
               />
 
-              <small>Keep this window open until the upload finishes.</small>
+              <small>
+                {isCancelling
+                  ? "Stopping the transfer and cleaning up the upload session…"
+                  : "Keep this window open until the upload finishes."}
+              </small>
             </div>
           )}
 
           {/* Upload error */}
-          {mutation.isError && (
-            <p className="upload-error" role="alert">
-              {USER_FACING_ERRORS.upload}
-            </p>
-          )}
+          {mutation.isError &&
+            !(mutation.error instanceof UploadCancelledError) && (
+              <p className="upload-error" role="alert">
+                {USER_FACING_ERRORS.upload}
+              </p>
+            )}
         </DialogContent>
 
         {/* Dialog actions */}
         <DialogActions className="upload-dialog-actions">
           <Button
-            onClick={
-              mutation.isPending || uploadSession ? handleCancelUpload : onClose
-            }
+            onClick={uploadInProgress ? handleCancelUpload : onClose}
             color="inherit"
             disabled={isCancelling}
           >
