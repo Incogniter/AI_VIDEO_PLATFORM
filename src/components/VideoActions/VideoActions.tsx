@@ -1,16 +1,51 @@
 import { useState } from "react";
-import { Bookmark, Check, Heart, Share2 } from "lucide-react";
+import {
+  Bookmark,
+  Check,
+  Share2,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
+
+import { useAuth } from "../../auth/AuthProvider";
+import { useAuthDialog } from "../../auth/AuthDialogProvider";
+
+import {
+  useRemoveVideoReaction,
+  useSetVideoReaction,
+  useVideoReactions,
+} from "../../hooks/useWatch";
 
 import "./VideoActions.css";
 
 type Props = {
+  videoId: string;
   title: string;
 };
 
-export default function VideoActions({ title }: Props) {
-  const [liked, setLiked] = useState(false);
+export default function VideoActions({ videoId, title }: Props) {
+  const { user, isAuthLoading } = useAuth();
+  const { requestAuth } = useAuthDialog();
+
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const {
+    data: reactions,
+    isLoading: reactionsLoading,
+    isError: reactionsError,
+  } = useVideoReactions(videoId);
+
+  const setReaction = useSetVideoReaction(videoId);
+  const removeReaction = useRemoveVideoReaction(videoId);
+
+  const myReaction = reactions?.my_reaction ?? null;
+
+  const isMutationPending =
+    setReaction.isPending || removeReaction.isPending;
+
+  const likes = reactions?.likes ?? 0;
+  const dislikes = reactions?.dislikes ?? 0;
 
   async function shareVideo() {
     const url = window.location.href;
@@ -35,16 +70,58 @@ export default function VideoActions({ title }: Props) {
     }
   }
 
+  function handleReaction(reaction: "like" | "dislike") {
+    if (isAuthLoading || isMutationPending) return;
+
+    if (!user) {
+      requestAuth();
+      return;
+    }
+
+    if (myReaction === reaction) {
+      removeReaction.mutate();
+      return;
+    }
+
+    setReaction.mutate(reaction);
+  }
+
   return (
     <div className="watch-actions">
       <button
         type="button"
-        className={liked ? "active" : ""}
-        onClick={() => setLiked((value) => !value)}
-        aria-pressed={liked}
+        className={myReaction === "like" ? "active" : ""}
+        onClick={() => handleReaction("like")}
+        disabled={reactionsLoading || isMutationPending || isAuthLoading}
+        aria-pressed={myReaction === "like"}
+        aria-label={`Like video. ${likes} likes`}
+        title="Like"
       >
-        <Heart size={16} fill={liked ? "currentColor" : "none"} />
-        <span>{liked ? "Liked" : "Like"}</span>
+        <ThumbsUp
+          size={16}
+          fill={myReaction === "like" ? "currentColor" : "none"}
+        />
+
+        <span>Like</span>
+        <span className="watch-action-count">{likes}</span>
+      </button>
+
+      <button
+        type="button"
+        className={myReaction === "dislike" ? "active" : ""}
+        onClick={() => handleReaction("dislike")}
+        disabled={reactionsLoading || isMutationPending || isAuthLoading}
+        aria-pressed={myReaction === "dislike"}
+        aria-label={`Dislike video. ${dislikes} dislikes`}
+        title="Dislike"
+      >
+        <ThumbsDown
+          size={16}
+          fill={myReaction === "dislike" ? "currentColor" : "none"}
+        />
+
+        <span>Dislike</span>
+        <span className="watch-action-count">{dislikes}</span>
       </button>
 
       <button type="button" onClick={shareVideo}>
@@ -61,6 +138,18 @@ export default function VideoActions({ title }: Props) {
         <Bookmark size={16} fill={saved ? "currentColor" : "none"} />
         <span>{saved ? "Saved" : "Save"}</span>
       </button>
+
+      {reactionsError && (
+        <span className="watch-reaction-error" role="status">
+          Reaction counts unavailable
+        </span>
+      )}
+
+      {(setReaction.isError || removeReaction.isError) && (
+        <span className="watch-reaction-error" role="alert">
+          Could not update reaction. Please try again.
+        </span>
+      )}
     </div>
   );
 }

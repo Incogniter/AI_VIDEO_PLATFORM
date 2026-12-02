@@ -9,6 +9,7 @@
   min-height: 36px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   padding: 0 12px;
   border: 1px solid #2b3031;
@@ -17,11 +18,45 @@
   color: #b7bfba;
   font-size: 11px;
   cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
-.watch-actions button:hover,
+.watch-actions button:hover:not(:disabled),
 .watch-actions button.active {
   border-color: #718b4d;
   color: var(--lime);
   background: #1c2418;
+}
+
+.watch-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.watch-action-count {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.watch-reaction-error {
+  width: 100%;
+  color: #f87171;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+@media (max-width: 480px) {
+  .watch-actions {
+    gap: 6px;
+  }
+
+  .watch-actions button {
+    min-height: 34px;
+    padding: 0 9px;
+    gap: 6px;
+    font-size: 10px;
+  }
 }
