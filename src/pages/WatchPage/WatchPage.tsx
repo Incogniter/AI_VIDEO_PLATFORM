@@ -114,8 +114,11 @@ export default function WatchPage() {
           </div>
 
           <div className="watch-creator-actions">
-            <CreatorInfo />
-
+            <CreatorInfo
+              creatorId={video.creator_id ?? ""}
+              displayName={video.creator_display_name || "Community creator"}
+              avatarUrl={video.creator_avatar_url}
+            />
             <VideoActions title={video.title} />
           </div>
 

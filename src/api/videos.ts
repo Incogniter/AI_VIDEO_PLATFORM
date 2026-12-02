@@ -12,6 +12,11 @@ export type VideoVisibility = "public" | "private";
 
 export type VideoSummary = {
   video_id: string;
+
+  creator_id?: string | null;
+  creator_display_name?: string | null;
+  creator_avatar_url?: string | null;
+
   title: string;
   description: string;
   original_filename: string | null;
