@@ -513,21 +513,21 @@
 
   /* Expanded Search */
 
-  .search-box.search-box-open {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    top: 12px;
-    max-width: none;
-    height: 39px;
-    flex: auto;
-    justify-content: flex-start;
-    padding: 0 10px;
-    background: #17191b;
-    border-color: #343839;
-    z-index: 4;
-    cursor: text;
-  }
+.search-box.search-box-open {
+  position: absolute;
+  left: 56px;
+  right: 84px;
+  top: 12px;
+  max-width: none;
+  height: 39px;
+  flex: auto;
+  justify-content: flex-start;
+  padding: 0 10px;
+  background: #17191b;
+  border-color: #343839;
+  z-index: 4;
+  cursor: text;
+}
 
   .search-box.search-box-open input {
     display: block;
