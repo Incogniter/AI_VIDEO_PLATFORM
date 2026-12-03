@@ -472,7 +472,30 @@
 .mobile-nav {
   display: none;
 }
+/* Video Suggestion Creator */
 
+.search-suggestion-creator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #929a95;
+}
+
+.search-suggestion-creator-avatar {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.search-suggestion-creator > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* API Status */
 
 .api-status {

@@ -126,6 +126,7 @@ export default function AppShell() {
       title: item.title,
       thumbnailUrl: item.thumbnail_url,
       creatorName: item.creator_display_name,
+      creatorAvatarUrl: item.creator_avatar_url,
     })),
   ];
   function selectSuggestion(index: number) {
@@ -344,18 +345,33 @@ export default function AppShell() {
                 placeholder="Search videos, creators, topics..."
                 value={query}
                 onKeyDown={(event) => {
+                  const suggestionsAreCurrent =
+                    debouncedQuery === query.trim() &&
+                    debouncedQuery.length >= 2 &&
+                    !suggestionsQuery.isFetching;
+
+                  if (!suggestionsAreCurrent || suggestions.length === 0) {
+                    if (event.key === "Escape") {
+                      setActiveSuggestion(-1);
+                      setSearchOpen(false);
+                    }
+                    return;
+                  }
+
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
 
                     setActiveSuggestion((current) =>
-                      Math.min(current + 1, suggestions.length - 1),
+                      current >= suggestions.length - 1 ? 0 : current + 1,
                     );
                   }
 
                   if (event.key === "ArrowUp") {
                     event.preventDefault();
 
-                    setActiveSuggestion((current) => Math.max(current - 1, 0));
+                    setActiveSuggestion((current) =>
+                      current <= 0 ? suggestions.length - 1 : current - 1,
+                    );
                   }
 
                   if (event.key === "Enter" && activeSuggestion >= 0) {
@@ -368,13 +384,17 @@ export default function AppShell() {
                     setSearchOpen(false);
                   }
                 }}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setActiveSuggestion(-1);
+                  setQuery(event.target.value);
+                }}
                 onFocus={() => setSearchOpen(true)}
               />
               {searchOpen && query.trim().length >= 2 && (
                 <div className="search-suggestions">
-                  {debouncedQuery.length <
-                  2 ? null : suggestionsQuery.isFetching ? (
+                  {debouncedQuery !== query.trim() ||
+                  debouncedQuery.length < 2 ||
+                  suggestionsQuery.isFetching ? (
                     <div className="search-suggestion-state">Searching...</div>
                   ) : suggestionsQuery.isError ? (
                     <div className="search-suggestion-state error">
@@ -450,7 +470,18 @@ export default function AppShell() {
 
                                 <span className="search-suggestion-copy">
                                   <strong>{item.title}</strong>
-                                  <small>{item.creatorName}</small>
+
+                                  <small className="search-suggestion-creator">
+                                    <UserAvatar
+                                      user={null}
+                                      name={item.creatorName}
+                                      avatarUrl={item.creatorAvatarUrl}
+                                      size="small"
+                                      className="search-suggestion-creator-avatar"
+                                    />
+
+                                    <span>{item.creatorName}</span>
+                                  </small>
                                 </span>
                               </button>
                             );
