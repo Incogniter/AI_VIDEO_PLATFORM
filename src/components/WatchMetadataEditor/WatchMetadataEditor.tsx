@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pencil, X } from "lucide-react";
-
+import "./WatchMetadataEditor.css"
 import { useUpdateVideoMetadata } from "../../hooks/useWatch";
 
 type Props = {
