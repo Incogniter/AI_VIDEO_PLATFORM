@@ -1250,9 +1250,6 @@ function PublicProfileView({ userId }: { userId: string }) {
   return (
     <section className="profile-page is-public-profile">
       <p className="eyebrow">CREATOR PROFILE</p>
-
-      <h1>{profile.display_name}</h1>
-
       <div className="profile-card">
         {/* Creator identity */}
 
@@ -1265,9 +1262,9 @@ function PublicProfileView({ userId }: { userId: string }) {
           />
 
           <div className="public-profile-actions">
-            <div>
+            <div className="public-profile-identity">
               <strong>{profile.display_name}</strong>
-              <p>{profile.bio || "No introduction added yet."}</p>
+              <span>{profile.bio || "No introduction added yet."}</span>
             </div>
 
             <Button
