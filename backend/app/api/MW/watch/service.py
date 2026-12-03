@@ -352,7 +352,6 @@ def save_video_progress(
 # =========================================================
 # 3. SUBSCRIPTIONS
 # =========================================================
-
 def get_subscription_status(
     db: Session,
     creator_id: UUID,
@@ -364,19 +363,44 @@ def get_subscription_status(
     creator = db.execute(
         text("""
             SELECT
-                id,
-                display_name,
-                avatar_url
-            FROM public.profiles
-            WHERE id = :creator_id
+                u.id,
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url,
+
+                COALESCE(p.bio, '') AS bio
+
+            FROM auth.users u
+
+            LEFT JOIN public.profiles p
+                ON p.id = u.id
+
+            WHERE u.id = :creator_id
+
+            LIMIT 1
         """),
-        {"creator_id": str(creator_id)},
+        {
+            "creator_id": str(creator_id),
+        },
     ).mappings().first()
 
     if not creator:
         raise HTTPException(
             status_code=404,
-            detail="Creator profile not found.",
+            detail="Creator not found.",
         )
 
     count = db.execute(
@@ -385,7 +409,9 @@ def get_subscription_status(
             FROM public.subscriptions
             WHERE creator_id = :creator_id
         """),
-        {"creator_id": str(creator_id)},
+        {
+            "creator_id": str(creator_id),
+        },
     ).scalar_one()
 
     is_subscribed = False
@@ -409,147 +435,13 @@ def get_subscription_status(
         )
 
     return {
-        "creator_id": str(creator_id),
+        "creator_id": str(creator["id"]),
         "display_name": creator["display_name"],
         "avatar_url": creator["avatar_url"],
+        "bio": creator["bio"],
         "subscriber_count": count,
         "is_subscribed": is_subscribed,
     }
-
-
-def subscribe_to_creator(
-    db: Session,
-    creator_id: UUID,
-    user: dict,
-):
-
-    subscriber_id = user_id_from(user)
-
-    if subscriber_id == creator_id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot subscribe to yourself.",
-        )
-
-    try:
-        creator = db.execute(
-            text("""
-                SELECT id
-                FROM auth.users
-                WHERE id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one_or_none()
-
-        if not creator:
-            raise HTTPException(
-                status_code=404,
-                detail="Creator not found.",
-            )
-
-        inserted = db.execute(
-            text("""
-                INSERT INTO public.subscriptions (
-                    subscriber_id,
-                    creator_id
-                )
-                VALUES (
-                    :subscriber_id,
-                    :creator_id
-                )
-                ON CONFLICT (subscriber_id, creator_id)
-                DO NOTHING
-                RETURNING id
-            """),
-            {
-                "subscriber_id": str(subscriber_id),
-                "creator_id": str(creator_id),
-            },
-        ).first()
-
-        if inserted:
-            create_notification(
-                db=db,
-                recipient_id=creator_id,
-                actor_id=subscriber_id,
-                notification_type="new_subscriber",
-                message=f"{_actor_name(user)} subscribed to your channel.",
-            )
-
-        count = db.execute(
-            text("""
-                SELECT COUNT(*)
-                FROM public.subscriptions
-                WHERE creator_id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one()
-
-        db.commit()
-
-        return {
-            "creator_id": str(creator_id),
-            "is_subscribed": True,
-            "subscriber_count": count,
-        }
-
-    except HTTPException:
-        db.rollback()
-        raise
-
-    except SQLAlchemyError as exc:
-        _handle_db_error(
-            db,
-            "Could not subscribe to this creator.",
-            exc,
-        )
-
-
-def unsubscribe_from_creator(
-    db: Session,
-    creator_id: UUID,
-    user: dict,
-):
-
-    subscriber_id = user_id_from(user)
-
-    try:
-        db.execute(
-            text("""
-                DELETE FROM public.subscriptions
-                WHERE subscriber_id = :subscriber_id
-                  AND creator_id = :creator_id
-            """),
-            {
-                "subscriber_id": str(subscriber_id),
-                "creator_id": str(creator_id),
-            },
-        )
-
-        count = db.execute(
-            text("""
-                SELECT COUNT(*)
-                FROM public.subscriptions
-                WHERE creator_id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one()
-
-        db.commit()
-
-        return {
-            "creator_id": str(creator_id),
-            "is_subscribed": False,
-            "subscriber_count": count,
-        }
-
-    except SQLAlchemyError as exc:
-        _handle_db_error(
-            db,
-            "Could not unsubscribe from this creator.",
-            exc,
-        )
-
 
 # =========================================================
 # 4. VIDEO LIKES / DISLIKES

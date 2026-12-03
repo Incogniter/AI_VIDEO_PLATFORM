@@ -1102,6 +1102,7 @@ def get_public_videos(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve public videos.",
         ) from exc
+ 
 def get_video_detail(
     db: Session,
     video_id: UUID,
@@ -1131,11 +1132,33 @@ def get_video_detail(
                     v.status,
                     v.created_at,
                     v.updated_at,
-                    p.display_name AS creator_display_name,
-                    p.avatar_url AS creator_avatar_url
+
+                    COALESCE(
+                        NULLIF(BTRIM(p.display_name), ''),
+                        NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                        NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                        NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                        NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                        'Creator'
+                    ) AS creator_display_name,
+
+                    COALESCE(
+                        p.avatar_url,
+                        u.raw_user_meta_data ->> 'avatar_url',
+                        u.raw_user_meta_data ->> 'picture',
+                        u.raw_user_meta_data ->> 'avatar'
+                    ) AS creator_avatar_url,
+
+                    COALESCE(p.bio, '') AS creator_bio
+
                 FROM public.videos v
+
                 LEFT JOIN public.profiles p
                     ON p.id = v.user_id
+
+                LEFT JOIN auth.users u
+                    ON u.id = v.user_id
+
                 WHERE v.id = :video_id
                   AND v.status = 'ready'
                   AND (
@@ -1145,6 +1168,7 @@ def get_video_detail(
                           AND v.user_id = :user_id
                       )
                   )
+
                 LIMIT 1
             """),
             {
@@ -1188,25 +1212,31 @@ def get_video_detail(
 
         return {
             "video_id": str(video["id"]),
+
             "creator_id": str(video["user_id"]),
-            "creator_display_name": (
-                video["creator_display_name"] or "Community creator"
-            ),
+            "creator_display_name": video["creator_display_name"],
             "creator_avatar_url": video["creator_avatar_url"],
+            "creator_bio": video["creator_bio"],
+
             "title": video["title"],
             "description": video["description"] or "",
+
             "original_filename": video["original_filename"],
             "mime_type": video["mime_type"],
             "size_bytes": video["size_bytes"],
+
             "duration_seconds": (
                 float(video["duration_seconds"])
                 if video["duration_seconds"] is not None
                 else None
             ),
+
             "thumbnail_url": thumbnail_url,
             "video_url": video_url,
+
             "visibility": video["visibility"],
             "status": video["status"],
+
             "created_at": video["created_at"],
             "updated_at": video["updated_at"],
         }
