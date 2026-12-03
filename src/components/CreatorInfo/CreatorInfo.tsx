@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
 
@@ -38,6 +40,10 @@ export default function CreatorInfo({
 
   const isSubscribed = subscription?.is_subscribed ?? false;
 
+  const profilePath = isOwnChannel
+    ? "/you"
+    : `/users/${encodeURIComponent(creatorId)}`;
+
   async function handleSubscription() {
     if (!user) {
       requestAuth();
@@ -53,7 +59,11 @@ export default function CreatorInfo({
 
   return (
     <div className="watch-creator">
-      <div className="watch-creator-identity">
+      <Link
+        to={profilePath}
+        className="watch-creator-identity"
+        aria-label={`View ${displayName}'s profile`}
+      >
         <UserAvatar
           user={null}
           name={displayName}
@@ -74,7 +84,7 @@ export default function CreatorInfo({
 
           {bio?.trim() && <p className="watch-creator-bio">{bio}</p>}
         </div>
-      </div>
+      </Link>
 
       {!isOwnChannel && (
         <button
