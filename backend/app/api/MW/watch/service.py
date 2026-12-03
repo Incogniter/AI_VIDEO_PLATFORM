@@ -1381,3 +1381,129 @@ def mark_all_notifications_read(
             "Could not mark notifications as read.",
             exc,
         )
+        
+# =========================================================
+# SUBSCRIBE TO CREATOR
+# =========================================================
+
+def subscribe_to_creator(
+    db: Session,
+    creator_id: UUID,
+    user: dict,
+):
+    subscriber_id = user_id_from(user)
+
+    # Prevent users from subscribing to themselves.
+    if subscriber_id == creator_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot subscribe to yourself.",
+        )
+
+    try:
+        # Verify that the creator exists.
+        creator_exists = db.execute(
+            text("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM auth.users
+                    WHERE id = :creator_id
+                )
+            """),
+            {
+                "creator_id": str(creator_id),
+            },
+        ).scalar_one()
+
+        if not creator_exists:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Creator not found.",
+            )
+
+        # Insert subscription.
+        # ON CONFLICT prevents duplicate subscriptions.
+        db.execute(
+            text("""
+                INSERT INTO public.subscriptions (
+                    subscriber_id,
+                    creator_id
+                )
+                VALUES (
+                    :subscriber_id,
+                    :creator_id
+                )
+                ON CONFLICT (subscriber_id, creator_id)
+                DO NOTHING
+            """),
+            {
+                "subscriber_id": str(subscriber_id),
+                "creator_id": str(creator_id),
+            },
+        )
+
+        db.commit()
+
+        # Return the updated subscription status.
+        return get_subscription_status(
+            db=db,
+            creator_id=creator_id,
+            user=user,
+        )
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        _handle_db_error(
+            db,
+            "Could not subscribe to this creator.",
+            exc,
+        )
+
+
+# =========================================================
+# UNSUBSCRIBE FROM CREATOR
+# =========================================================
+
+def unsubscribe_from_creator(
+    db: Session,
+    creator_id: UUID,
+    user: dict,
+):
+    subscriber_id = user_id_from(user)
+
+    try:
+        # Remove the subscription.
+        db.execute(
+            text("""
+                DELETE FROM public.subscriptions
+                WHERE subscriber_id = :subscriber_id
+                  AND creator_id = :creator_id
+            """),
+            {
+                "subscriber_id": str(subscriber_id),
+                "creator_id": str(creator_id),
+            },
+        )
+
+        db.commit()
+
+        # Return the updated subscription status.
+        return get_subscription_status(
+            db=db,
+            creator_id=creator_id,
+            user=user,
+        )
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        _handle_db_error(
+            db,
+            "Could not unsubscribe from this creator.",
+            exc,
+        )
