@@ -5,7 +5,9 @@ import { supabase } from "../auth/supabase";
 import { watchKeys } from "./useWatch";
 
 const WS_URL = import.meta.env.VITE_REALTIME_WS_URL?.trim();
+
 const MAX_RECONNECT_DELAY = 30_000;
+const INITIAL_RECONNECT_DELAY = 1_000;
 
 export function useNotificationRealtime(userId: string | undefined) {
   const queryClient = useQueryClient();
@@ -14,18 +16,51 @@ export function useNotificationRealtime(userId: string | undefined) {
     if (!userId || !WS_URL || !supabase) return;
 
     let disposed = false;
+    let connecting = false;
+
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
+
     let reconnectAttempts = 0;
 
     const refreshNotifications = () => {
+      if (disposed) return;
+
       void queryClient.invalidateQueries({
         queryKey: watchKeys.notifications,
       });
     };
 
+    function scheduleReconnect() {
+      if (disposed || reconnectTimer !== null) return;
+
+      const exponentialDelay = Math.min(
+        INITIAL_RECONNECT_DELAY * 2 ** reconnectAttempts,
+        MAX_RECONNECT_DELAY,
+      );
+
+      // Add jitter to avoid synchronized reconnect attempts.
+      const delay = Math.round(exponentialDelay * (0.8 + Math.random() * 0.4));
+
+      reconnectAttempts += 1;
+
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, delay);
+    }
+
     async function connect() {
-      if (disposed) return;
+      if (
+        disposed ||
+        connecting ||
+        socket?.readyState === WebSocket.OPEN ||
+        socket?.readyState === WebSocket.CONNECTING
+      ) {
+        return;
+      }
+
+      connecting = true;
 
       try {
         const {
@@ -33,7 +68,9 @@ export function useNotificationRealtime(userId: string | undefined) {
           error,
         } = await supabase!.auth.getSession();
 
-        if (error || !session?.access_token || disposed) {
+        if (disposed) return;
+
+        if (error || !session?.access_token) {
           scheduleReconnect();
           return;
         }
@@ -66,6 +103,8 @@ export function useNotificationRealtime(userId: string | undefined) {
 
           if (event.type === "connection.ready") {
             reconnectAttempts = 0;
+
+            // Recover events missed while disconnected.
             refreshNotifications();
             return;
           }
@@ -79,10 +118,6 @@ export function useNotificationRealtime(userId: string | undefined) {
             if (!recipientId || recipientId === userId) {
               refreshNotifications();
             }
-          }
-
-          if (event.type === "pong" || event.type === "error") {
-            return;
           }
         };
 
@@ -98,25 +133,23 @@ export function useNotificationRealtime(userId: string | undefined) {
           scheduleReconnect();
         };
       } catch (error) {
-        console.error("Notification WebSocket connection failed:", error);
+        console.error("[Notifications] WebSocket connection failed:", error);
+
         scheduleReconnect();
+      } finally {
+        connecting = false;
       }
     }
 
-    function scheduleReconnect() {
-      if (disposed || reconnectTimer !== null) return;
+    function handleBrowserRecovery() {
+      if (document.visibilityState === "hidden") return;
 
-      const delay = Math.min(
-        1000 * 2 ** reconnectAttempts,
-        MAX_RECONNECT_DELAY,
-      );
+      // This is event-driven recovery, not polling.
+      refreshNotifications();
 
-      reconnectAttempts += 1;
-
-      reconnectTimer = window.setTimeout(() => {
-        reconnectTimer = null;
+      if (!socket || socket.readyState === WebSocket.CLOSED) {
         void connect();
-      }, delay);
+      }
     }
 
     const pingInterval = window.setInterval(() => {
@@ -125,12 +158,21 @@ export function useNotificationRealtime(userId: string | undefined) {
       }
     }, 25_000);
 
+    window.addEventListener("online", handleBrowserRecovery);
+    window.addEventListener("focus", handleBrowserRecovery);
+    document.addEventListener("visibilitychange", handleBrowserRecovery);
+
     void connect();
 
     return () => {
       disposed = true;
 
       window.clearInterval(pingInterval);
+
+      window.removeEventListener("online", handleBrowserRecovery);
+      window.removeEventListener("focus", handleBrowserRecovery);
+
+      document.removeEventListener("visibilitychange", handleBrowserRecovery);
 
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
