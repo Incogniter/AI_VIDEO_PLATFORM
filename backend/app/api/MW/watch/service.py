@@ -609,7 +609,6 @@ def remove_video_reaction(
 # =========================================================
 # 5. COMMENTS
 # =========================================================
-
 def get_video_comments(
     db: Session,
     video_id: UUID,
@@ -629,19 +628,42 @@ def get_video_comments(
                 c.content,
                 c.created_at,
                 c.updated_at,
-                p.display_name,
-                p.avatar_url,
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url,
+
                 (
                     SELECT COUNT(*)
                     FROM public.video_comments r
                     WHERE r.parent_id = c.id
                 ) AS reply_count
+
             FROM public.video_comments c
+
             LEFT JOIN public.profiles p
                 ON p.id = c.user_id
+
+            LEFT JOIN auth.users u
+                ON u.id = c.user_id
+
             WHERE c.video_id = :video_id
               AND c.parent_id IS NULL
+
             ORDER BY c.created_at DESC
+
             LIMIT :limit
             OFFSET :offset
         """),
@@ -659,7 +681,9 @@ def get_video_comments(
             WHERE video_id = :video_id
               AND parent_id IS NULL
         """),
-        {"video_id": str(video_id)},
+        {
+            "video_id": str(video_id),
+        },
     ).scalar_one()
 
     return {
@@ -681,8 +705,7 @@ def get_video_comments(
         "limit": limit,
         "offset": offset,
     }
-
-
+ 
 def get_comment_replies(
     db: Session,
     comment_id: UUID,
@@ -698,7 +721,9 @@ def get_comment_replies(
             WHERE id = :comment_id
               AND parent_id IS NULL
         """),
-        {"comment_id": str(comment_id)},
+        {
+            "comment_id": str(comment_id),
+        },
     ).mappings().first()
 
     if not parent:
@@ -719,13 +744,35 @@ def get_comment_replies(
                 c.content,
                 c.created_at,
                 c.updated_at,
-                p.display_name,
-                p.avatar_url
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url
+
             FROM public.video_comments c
+
             LEFT JOIN public.profiles p
                 ON p.id = c.user_id
+
+            LEFT JOIN auth.users u
+                ON u.id = c.user_id
+
             WHERE c.parent_id = :comment_id
+
             ORDER BY c.created_at ASC
+
             LIMIT :limit
             OFFSET :offset
         """),
@@ -742,7 +789,9 @@ def get_comment_replies(
             FROM public.video_comments
             WHERE parent_id = :comment_id
         """),
-        {"comment_id": str(comment_id)},
+        {
+            "comment_id": str(comment_id),
+        },
     ).scalar_one()
 
     return {
@@ -764,8 +813,7 @@ def get_comment_replies(
         "limit": limit,
         "offset": offset,
     }
-
-
+    
 def create_video_comment(
     db: Session,
     video_id: UUID,
