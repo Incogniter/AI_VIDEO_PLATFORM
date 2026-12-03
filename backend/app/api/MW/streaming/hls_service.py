@@ -1,6 +1,6 @@
 import logging
 import subprocess
-
+import json
 from pathlib import Path
 
 
@@ -101,51 +101,88 @@ def run_command(
 # ---------------------------------------------------------
 # SOURCE VIDEO INFORMATION
 # ---------------------------------------------------------
-
 def get_video_dimensions(
     input_path: Path,
 ) -> tuple[int, int]:
 
-    result = run_command(
+    result = subprocess.run(
         [
             "ffprobe",
             "-v",
             "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=width,height",
+            "-show_streams",
+            "-show_format",
             "-of",
-            "csv=s=x:p=0",
+            "json",
             str(input_path),
         ],
+        capture_output=True,
+        text=True,
         timeout=30,
     )
 
-    dimensions = result.stdout.strip()
-
-    try:
-
-        width, height = map(
-            int,
-            dimensions.split("x"),
+    if result.returncode != 0:
+        logger.error(
+            "FFprobe failed: file=%s stderr=%s",
+            input_path,
+            result.stderr[-4000:],
         )
 
-    except (ValueError, TypeError) as exc:
+        raise RuntimeError(
+            "Could not inspect source video."
+        )
+
+    try:
+        probe_data = json.loads(result.stdout)
+
+        video_streams = [
+            stream
+            for stream in probe_data.get("streams", [])
+            if stream.get("codec_type") == "video"
+        ]
+
+        if not video_streams:
+            logger.error(
+                "No video stream found: file=%s size=%s "
+                "format=%s streams=%s",
+                input_path,
+                input_path.stat().st_size,
+                probe_data.get("format"),
+                probe_data.get("streams"),
+            )
+
+            raise RuntimeError(
+                "Uploaded file contains no video stream."
+            )
+
+        video_stream = video_streams[0]
+
+        width = int(video_stream.get("width", 0))
+        height = int(video_stream.get("height", 0))
+
+        if width < 2 or height < 2:
+            raise RuntimeError(
+                f"Invalid video dimensions: {width}x{height}"
+            )
+
+        logger.info(
+            "Source video dimensions: %sx%s codec=%s",
+            width,
+            height,
+            video_stream.get("codec_name"),
+        )
+
+        return width, height
+
+    except (ValueError, TypeError, KeyError) as exc:
+        logger.exception(
+            "Could not parse video metadata: file=%s",
+            input_path,
+        )
 
         raise RuntimeError(
             "Could not determine source video dimensions."
         ) from exc
-
-    if width < 2 or height < 2:
-
-        raise RuntimeError(
-            "Invalid source video dimensions."
-        )
-
-    return width, height
-
-
 # ---------------------------------------------------------
 # PROFILE SELECTION
 # ---------------------------------------------------------
