@@ -80,20 +80,21 @@ class ConnectionManager:
                         self.rooms.pop(room, None)
 
     async def broadcast(
-        self,
-        room: str,
-        event: dict,
-    ) -> None:
+    self,
+    room: str,
+    event: dict,
+    ) -> int:
 
         async with self.lock:
             connections = list(self.rooms.get(room, set()))
 
         disconnected = []
+        delivered = 0
 
         for websocket in connections:
-
             try:
                 await websocket.send_json(event)
+                delivered += 1
 
             except Exception:
                 disconnected.append(websocket)
@@ -101,10 +102,12 @@ class ConnectionManager:
         for websocket in disconnected:
             await self.disconnect(websocket)
 
+        return delivered
+  
     async def publish_event(
-        self,
-        event: dict,
-    ) -> None:
+    self,
+    event: dict,
+    ) -> int:
 
         aggregate_type = event["aggregate_type"]
         aggregate_id = event["aggregate_id"]
@@ -120,9 +123,7 @@ class ConnectionManager:
                 "Unknown realtime aggregate: %s",
                 aggregate_type,
             )
-            return
+            return 0
 
-        await self.broadcast(room, event)
-
-
+        return await self.broadcast(room, event)
 manager = ConnectionManager()

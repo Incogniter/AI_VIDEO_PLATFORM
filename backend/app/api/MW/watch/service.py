@@ -1423,7 +1423,7 @@ def subscribe_to_creator(
 
         # Insert subscription.
         # ON CONFLICT prevents duplicate subscriptions.
-        db.execute(
+        inserted = db.execute(
             text("""
                 INSERT INTO public.subscriptions (
                     subscriber_id,
@@ -1435,12 +1435,22 @@ def subscribe_to_creator(
                 )
                 ON CONFLICT (subscriber_id, creator_id)
                 DO NOTHING
+                RETURNING creator_id
             """),
             {
                 "subscriber_id": str(subscriber_id),
                 "creator_id": str(creator_id),
             },
-        )
+        ).first()
+
+        if inserted:
+            create_notification(
+                db=db,
+                recipient_id=creator_id,
+                actor_id=subscriber_id,
+                notification_type="new_subscriber",
+                message=f"{_actor_name(user)} subscribed to your channel.",
+            )
 
         db.commit()
 
