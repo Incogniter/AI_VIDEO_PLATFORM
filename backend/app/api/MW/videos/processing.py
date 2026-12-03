@@ -4,7 +4,6 @@ import tempfile
 import threading
 import time
 
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
@@ -41,9 +40,6 @@ PROCESSING_TIMEOUT_SECONDS = 1800
 STALE_PROCESSING_MINUTES = 30
 
 HEARTBEAT_INTERVAL_SECONDS = 60
-
-# Thumbnail extraction and HLS generation run concurrently.
-MEDIA_PROCESSING_WORKERS = 2
 
 
 # ---------------------------------------------------------
@@ -185,7 +181,14 @@ def get_storage_object_url(path: str) -> str:
 def download_video(
     storage_path: str,
     destination: Path,
-) -> None:
+    expected_size_bytes: int,
+) -> int:
+    """
+    Download the original video from Supabase Storage.
+
+    Validates the downloaded file against the expected
+    database size to detect incomplete downloads.
+    """
 
     url = get_storage_object_url(storage_path)
 
@@ -197,12 +200,47 @@ def download_video(
             headers=get_storage_headers(),
         ) as response:
 
+            logger.info(
+                "Original video download response: status=%s "
+                "content_length=%s path=%s",
+                response.status_code,
+                response.headers.get("content-length", "unknown"),
+                storage_path,
+            )
+
             response.raise_for_status()
 
             with destination.open("wb") as file:
 
                 for chunk in response.iter_bytes(1024 * 1024):
-                    file.write(chunk)
+
+                    if chunk:
+                        file.write(chunk)
+
+    actual_size_bytes = destination.stat().st_size
+
+    if actual_size_bytes <= 0:
+
+        raise RuntimeError(
+            f"Downloaded video is empty: {storage_path}"
+        )
+
+    if actual_size_bytes != expected_size_bytes:
+
+        raise RuntimeError(
+            "Downloaded video size mismatch: "
+            f"expected={expected_size_bytes} bytes, "
+            f"actual={actual_size_bytes} bytes, "
+            f"storage_path={storage_path}"
+        )
+
+    logger.info(
+        "Original video download verified: path=%s bytes=%s",
+        storage_path,
+        actual_size_bytes,
+    )
+
+    return actual_size_bytes
 
 
 def upload_thumbnail(
@@ -231,28 +269,110 @@ def upload_thumbnail(
 # ---------------------------------------------------------
 
 def extract_video_duration(input_path: Path) -> float:
+    """
+    Extract video duration using FFprobe.
 
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(input_path),
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
+    Provides detailed diagnostics when FFprobe fails.
+    """
+
+    command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(input_path),
+    ]
+
+    logger.info(
+        "Inspecting source duration: file=%s size_bytes=%s",
+        input_path,
+        input_path.stat().st_size,
     )
 
-    duration = float(result.stdout.strip())
+    try:
+
+        result = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    except subprocess.TimeoutExpired as exc:
+
+        logger.exception(
+            "FFprobe duration inspection timed out: %s",
+            input_path,
+        )
+
+        raise RuntimeError(
+            f"FFprobe timed out while reading {input_path.name}."
+        ) from exc
+
+    if result.returncode != 0:
+
+        logger.error(
+            "FFprobe duration inspection failed: file=%s "
+            "exit_code=%s stdout=%s stderr=%s",
+            input_path,
+            result.returncode,
+            (result.stdout or "")[-2000:],
+            (result.stderr or "")[-4000:],
+        )
+
+        raise RuntimeError(
+            "Could not read video duration. "
+            f"FFprobe exit code: {result.returncode}. "
+            f"Details: "
+            f"{(result.stderr or 'No FFprobe error output')[-1000:]}"
+        )
+
+    raw_duration = (result.stdout or "").strip()
+
+    if not raw_duration:
+
+        logger.error(
+            "FFprobe returned an empty duration: file=%s stderr=%s",
+            input_path,
+            (result.stderr or "")[-4000:],
+        )
+
+        raise RuntimeError(
+            "FFprobe did not return a video duration. "
+            "The source may be incomplete or unsupported."
+        )
+
+    try:
+
+        duration = float(raw_duration)
+
+    except ValueError as exc:
+
+        logger.exception(
+            "FFprobe returned an invalid duration: file=%s stdout=%r",
+            input_path,
+            raw_duration,
+        )
+
+        raise RuntimeError(
+            f"FFprobe returned an invalid duration: {raw_duration!r}"
+        ) from exc
 
     if duration <= 0:
-        raise ValueError("Invalid video duration.")
+
+        raise ValueError(
+            f"Invalid video duration: {duration}"
+        )
+
+    logger.info(
+        "FFprobe duration verified: file=%s duration_seconds=%.3f",
+        input_path,
+        duration,
+    )
 
     return duration
 
@@ -262,6 +382,12 @@ def extract_thumbnail(
     thumbnail_file: Path,
     duration: float,
 ) -> None:
+    """
+    Extract a thumbnail from the video.
+
+    First attempts extraction at a suitable timestamp.
+    Falls back to the first frame if necessary.
+    """
 
     seek_seconds = min(2.0, duration * 0.1)
 
@@ -294,9 +420,16 @@ def extract_thumbnail(
         and thumbnail_file.exists()
         and thumbnail_file.stat().st_size > 0
     ):
+
         return
 
-    # Fallback: extract the first frame.
+    logger.warning(
+        "Primary thumbnail extraction failed. "
+        "Trying first-frame fallback: file=%s stderr=%s",
+        input_path,
+        (result.stderr or "")[-2000:],
+    )
+
     subprocess.run(
         [
             "ffmpeg",
@@ -324,7 +457,10 @@ def extract_thumbnail(
         not thumbnail_file.exists()
         or thumbnail_file.stat().st_size == 0
     ):
-        raise RuntimeError("Thumbnail extraction failed.")
+
+        raise RuntimeError(
+            "Thumbnail extraction failed."
+        )
 
 
 # ---------------------------------------------------------
@@ -406,7 +542,11 @@ def process_video(video_id: str) -> None:
                 "SUPABASE_SERVICE_ROLE_KEY."
             )
 
-            logger.error("%s Video: %s", error, video_id)
+            logger.error(
+                "%s Video: %s",
+                error,
+                video_id,
+            )
 
             mark_processing_failed(
                 db,
@@ -431,7 +571,8 @@ def process_video(video_id: str) -> None:
                 RETURNING
                     id,
                     user_id,
-                    storage_path
+                    storage_path,
+                    size_bytes
             """),
             {
                 "video_id": video_id,
@@ -450,7 +591,7 @@ def process_video(video_id: str) -> None:
             return
 
         # -------------------------------------------------
-        # 3. Claim the outbox event and increment attempts.
+        # 3. Claim outbox event and increment attempts.
         # -------------------------------------------------
 
         attempts = db.execute(
@@ -578,6 +719,7 @@ def process_video(video_id: str) -> None:
                         download_video(
                             video["storage_path"],
                             input_path,
+                            int(video["size_bytes"]),
                         )
 
                         download_elapsed = (
@@ -619,64 +761,90 @@ def process_video(video_id: str) -> None:
                         )
 
                         # -------------------------------------
-                        # 9. Generate thumbnail and HLS
-                        #    concurrently.
+                        # 9. Generate thumbnail FIRST.
                         # -------------------------------------
 
-                        parallel_started_at = time.monotonic()
-
-                        with ThreadPoolExecutor(
-                            max_workers=MEDIA_PROCESSING_WORKERS,
-                            thread_name_prefix="video-processing",
-                        ) as executor:
-
-                            thumbnail_future = executor.submit(
-                                extract_thumbnail,
-                                input_path,
-                                thumbnail_file,
-                                duration,
-                            )
-
-                            hls_future = executor.submit(
-                                generate_hls,
-                                input_path,
-                                hls_directory,
-                            )
-
-                            # Wait for both jobs and propagate errors.
-                            thumbnail_future.result()
-
-                            hls_result = hls_future.result()
-
-                        parallel_elapsed = (
-                            time.monotonic() - parallel_started_at
-                        )
-
-                        if (
-                            not thumbnail_file.exists()
-                            or thumbnail_file.stat().st_size == 0
-                        ):
-                            raise RuntimeError(
-                                "Thumbnail extraction failed."
-                            )
-
-                        if not hls_directory.exists():
-                            raise RuntimeError(
-                                "HLS output directory was not created."
-                            )
+                        thumbnail_started_at = time.monotonic()
 
                         logger.info(
-                            "Parallel media generation completed: "
+                            "Thumbnail generation started: "
+                            "video_id=%s source=%s duration=%.2fs",
+                            video_id,
+                            input_path.name,
+                            duration,
+                        )
+
+                        extract_thumbnail(
+                            input_path,
+                            thumbnail_file,
+                            duration,
+                        )
+
+                        thumbnail_elapsed = (
+                            time.monotonic() - thumbnail_started_at
+                        )
+
+                        logger.info(
+                            "Thumbnail generation completed: "
+                            "video_id=%s elapsed=%.2fs size_kb=%.2f",
+                            video_id,
+                            thumbnail_elapsed,
+                            thumbnail_file.stat().st_size / 1024,
+                        )
+
+                        # -------------------------------------
+                        # 10. Generate HLS AFTER thumbnail.
+                        # -------------------------------------
+
+                        hls_started_at = time.monotonic()
+
+                        logger.info(
+                            "HLS generation started: "
+                            "video_id=%s source=%s",
+                            video_id,
+                            input_path.name,
+                        )
+
+                        hls_result = generate_hls(
+                            input_path,
+                            hls_directory,
+                        )
+
+                        hls_elapsed = (
+                            time.monotonic() - hls_started_at
+                        )
+
+                        logger.info(
+                            "HLS generation completed: "
                             "video_id=%s elapsed=%.2fs "
                             "resolutions=%s segments=%s",
                             video_id,
-                            parallel_elapsed,
+                            hls_elapsed,
                             hls_result["resolutions"],
                             hls_result["segment_count"],
                         )
 
                         # -------------------------------------
-                        # 10. Upload thumbnail once.
+                        # 11. Validate generated artifacts.
+                        # -------------------------------------
+
+                        if (
+                            not thumbnail_file.exists()
+                            or thumbnail_file.stat().st_size == 0
+                        ):
+
+                            raise RuntimeError(
+                                "Thumbnail extraction failed."
+                            )
+
+                        if not hls_directory.exists():
+
+                            raise RuntimeError(
+                                "HLS output directory was not created."
+                            )
+
+                        # -------------------------------------
+                        # 12. Upload thumbnail.
                         # -------------------------------------
 
                         stage_started_at = time.monotonic()
@@ -699,7 +867,7 @@ def process_video(video_id: str) -> None:
                         )
 
                         # -------------------------------------
-                        # 11. Upload HLS files once.
+                        # 13. Upload HLS files.
                         # -------------------------------------
 
                         stage_started_at = time.monotonic()
@@ -736,7 +904,7 @@ def process_video(video_id: str) -> None:
                         )
 
                     # -----------------------------------------
-                    # 12. Update video and outbox atomically.
+                    # 14. Update video and outbox atomically.
                     # -----------------------------------------
 
                     result = db.execute(
@@ -818,7 +986,7 @@ def process_video(video_id: str) -> None:
                     error = str(exc)[:2000]
 
                     # -----------------------------------------
-                    # 13. Clean partial thumbnail artifacts.
+                    # 15. Clean partial thumbnail artifacts.
                     # -----------------------------------------
 
                     try:
@@ -835,7 +1003,7 @@ def process_video(video_id: str) -> None:
                         )
 
                     # -----------------------------------------
-                    # 14. Clean partial HLS artifacts.
+                    # 16. Clean partial HLS artifacts.
                     # -----------------------------------------
 
                     try:
@@ -855,7 +1023,7 @@ def process_video(video_id: str) -> None:
                         )
 
                     # -----------------------------------------
-                    # 15. Retry if attempts remain.
+                    # 17. Retry if attempts remain.
                     # -----------------------------------------
 
                     if attempt_number < MAX_PROCESSING_ATTEMPTS:
@@ -897,7 +1065,7 @@ def process_video(video_id: str) -> None:
                         continue
 
                     # -----------------------------------------
-                    # 16. All attempts exhausted.
+                    # 18. All attempts exhausted.
                     # -----------------------------------------
 
                     mark_processing_failed(
