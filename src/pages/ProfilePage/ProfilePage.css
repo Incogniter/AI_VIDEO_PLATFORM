@@ -385,8 +385,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-top: 34px;
-  padding-top: 23px;
+  margin-top: 30px;
+  padding-top: 20px;
   border-top: 1px solid #292e2f;
 }
 
@@ -423,8 +423,8 @@
 
 .profile-library-scroll {
   width: 100%;
-  height: min(48vh, 520px);
-  min-height: 220px;
+  height: min(19vh, 300px);
+  min-height: 150px;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -791,7 +791,7 @@
   }
 
   .my-videos-section {
-    margin-top: 27px;
+    margin-top: 20px;
     padding-top: 19px;
   }
 
