@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import get_current_user
+
 from app.api.MW.chat.service import (
     create_or_get_conversation,
     get_conversations,
@@ -12,8 +13,10 @@ from app.api.MW.chat.service import (
     mark_conversation_read,
     send_message,
 )
+
 from app.db.session import get_db
 from app.realtime.connection_manager import manager
+
 
 router = APIRouter(
     prefix="/chat",
@@ -21,13 +24,24 @@ router = APIRouter(
 )
 
 
+# =====================================================
+# REQUEST MODELS
+# =====================================================
+
 class CreateConversationBody(BaseModel):
     recipient_id: UUID
 
 
 class SendMessageBody(BaseModel):
-    content: str = Field(min_length=1, max_length=5000)
+    content: str = Field(
+        min_length=1,
+        max_length=5000,
+    )
 
+
+# =====================================================
+# CREATE OR GET CONVERSATION
+# =====================================================
 
 @router.post("/conversations")
 def create_conversation(
@@ -42,10 +56,21 @@ def create_conversation(
     )
 
 
+# =====================================================
+# LIST CONVERSATIONS
+# =====================================================
+
 @router.get("/conversations")
 def list_conversations(
-    limit: int = Query(default=30, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    limit: int = Query(
+        default=30,
+        ge=1,
+        le=100,
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+    ),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
@@ -57,10 +82,18 @@ def list_conversations(
     )
 
 
+# =====================================================
+# LIST MESSAGES
+# =====================================================
+
 @router.get("/conversations/{conversation_id}/messages")
 def list_messages(
     conversation_id: UUID,
-    limit: int = Query(default=40, ge=1, le=100),
+    limit: int = Query(
+        default=40,
+        ge=1,
+        le=100,
+    ),
     before: UUID | None = Query(default=None),
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
@@ -73,6 +106,10 @@ def list_messages(
         before=before,
     )
 
+
+# =====================================================
+# SEND MESSAGE
+# =====================================================
 
 @router.post("/conversations/{conversation_id}/messages")
 async def create_message(
@@ -88,7 +125,9 @@ async def create_message(
         content=body.content,
     )
 
-    # The database commit has completed before this event is published.
+    # Publish only after the database transaction commits.
+    # The recipient receives the event through their user room.
+
     await manager.broadcast(
         f"user:{result['recipient_id']}",
         {
@@ -99,6 +138,10 @@ async def create_message(
 
     return result
 
+
+# =====================================================
+# MARK CONVERSATION AS READ
+# =====================================================
 
 @router.post("/conversations/{conversation_id}/read")
 async def read_conversation(
@@ -113,6 +156,9 @@ async def read_conversation(
     )
 
     recipient_id = result.get("recipient_id")
+
+    # Notify the other participant that their messages
+    # have been read.
 
     if recipient_id:
         await manager.broadcast(

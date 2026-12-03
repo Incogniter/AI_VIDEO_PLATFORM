@@ -19,7 +19,11 @@ def _user_id(user: dict) -> str:
         ) from exc
 
 
-def _handle_database_error(db: Session, message: str, exc: Exception):
+def _handle_database_error(
+    db: Session,
+    message: str,
+    exc: Exception,
+):
     db.rollback()
     logger.exception(message)
 
@@ -92,20 +96,26 @@ def create_or_get_conversation(
                 detail="User profile not found.",
             )
 
-        direct_key = ":".join(sorted([
-            current_user_id,
-            recipient,
-        ]))
+        direct_key = ":".join(
+            sorted([
+                current_user_id,
+                recipient,
+            ])
+        )
 
         conversation = db.execute(
             text("""
                 INSERT INTO public.conversations (direct_key)
                 VALUES (:direct_key)
+
                 ON CONFLICT (direct_key)
                 DO UPDATE SET direct_key = EXCLUDED.direct_key
+
                 RETURNING id
             """),
-            {"direct_key": direct_key},
+            {
+                "direct_key": direct_key,
+            },
         ).mappings().one()
 
         conversation_id = conversation["id"]
@@ -119,6 +129,7 @@ def create_or_get_conversation(
                 VALUES
                     (:conversation_id, :current_user_id),
                     (:conversation_id, :recipient_id)
+
                 ON CONFLICT DO NOTHING
             """),
             {
@@ -195,15 +206,21 @@ def get_conversations(
                         m.content,
                         m.sender_id,
                         m.created_at
+
                     FROM public.messages m
+
                     WHERE m.conversation_id = c.id
+
                     ORDER BY m.created_at DESC
+
                     LIMIT 1
                 ) latest ON TRUE
 
                 LEFT JOIN LATERAL (
                     SELECT COUNT(*) AS unread_count
+
                     FROM public.messages m
+
                     WHERE m.conversation_id = c.id
                       AND m.sender_id <> :user_id
                       AND (
@@ -231,15 +248,20 @@ def get_conversations(
         total = db.execute(
             text("""
                 SELECT COUNT(*)
+
                 FROM public.conversation_participants
+
                 WHERE user_id = :user_id
             """),
-            {"user_id": current_user_id},
+            {
+                "user_id": current_user_id,
+            },
         ).scalar_one()
 
         unread_total = db.execute(
             text("""
                 SELECT COUNT(*)
+
                 FROM public.messages m
 
                 JOIN public.conversation_participants cp
@@ -252,30 +274,41 @@ def get_conversations(
                       OR m.created_at > cp.last_read_at
                   )
             """),
-            {"user_id": current_user_id},
+            {
+                "user_id": current_user_id,
+            },
         ).scalar_one()
 
         return {
             "items": [
                 {
                     "conversation_id": str(row["conversation_id"]),
+
                     "other_user": {
                         "user_id": str(row["other_user_id"]),
-                        "display_name": row["other_display_name"] or "Creator",
+                        "display_name": (
+                            row["other_display_name"] or "Creator"
+                        ),
                         "avatar_url": row["other_avatar_url"],
                     },
+
                     "last_message": row["last_message"],
+
                     "last_message_sender_id": (
                         str(row["last_message_sender_id"])
                         if row["last_message_sender_id"]
                         else None
                     ),
+
                     "last_message_at": row["last_message_created_at"],
+
                     "unread_count": int(row["unread_count"]),
+
                     "created_at": row["created_at"],
                 }
                 for row in rows
             ],
+
             "total": total,
             "unread_total": int(unread_total),
             "limit": limit,
@@ -315,7 +348,9 @@ def get_messages(
             cursor = db.execute(
                 text("""
                     SELECT created_at
+
                     FROM public.messages
+
                     WHERE id = :message_id
                       AND conversation_id = :conversation_id
                 """),
@@ -327,7 +362,7 @@ def get_messages(
 
             if cursor is None:
                 raise HTTPException(
-                    status_code=404,
+                    status_code=status.HTTP_404_NOT_FOUND,
                     detail="Message cursor not found.",
                 )
 
@@ -340,23 +375,38 @@ def get_messages(
                         p.avatar_url AS sender_avatar_url,
                         m.content,
                         m.created_at,
-                        m.edited_at
+                        m.edited_at,
+
+                        CASE
+                            WHEN m.sender_id = :user_id
+                            THEN COALESCE(
+                                other.last_read_at >= m.created_at,
+                                FALSE
+                            )
+                            ELSE FALSE
+                        END AS is_read
 
                     FROM public.messages m
 
                     JOIN public.profiles p
                         ON p.id = m.sender_id
 
+                    LEFT JOIN public.conversation_participants other
+                        ON other.conversation_id = m.conversation_id
+                       AND other.user_id <> :user_id
+
                     WHERE m.conversation_id = :conversation_id
                       AND m.created_at < :cursor
 
                     ORDER BY m.created_at DESC
+
                     LIMIT :limit
                 """),
                 {
                     "conversation_id": str(conversation_id),
                     "cursor": cursor,
                     "limit": limit,
+                    "user_id": current_user_id,
                 },
             ).mappings().all()
 
@@ -370,21 +420,36 @@ def get_messages(
                         p.avatar_url AS sender_avatar_url,
                         m.content,
                         m.created_at,
-                        m.edited_at
+                        m.edited_at,
+
+                        CASE
+                            WHEN m.sender_id = :user_id
+                            THEN COALESCE(
+                                other.last_read_at >= m.created_at,
+                                FALSE
+                            )
+                            ELSE FALSE
+                        END AS is_read
 
                     FROM public.messages m
 
                     JOIN public.profiles p
                         ON p.id = m.sender_id
 
+                    LEFT JOIN public.conversation_participants other
+                        ON other.conversation_id = m.conversation_id
+                       AND other.user_id <> :user_id
+
                     WHERE m.conversation_id = :conversation_id
 
                     ORDER BY m.created_at DESC
+
                     LIMIT :limit
                 """),
                 {
                     "conversation_id": str(conversation_id),
                     "limit": limit,
+                    "user_id": current_user_id,
                 },
             ).mappings().all()
 
@@ -392,11 +457,14 @@ def get_messages(
             {
                 "message_id": str(row["id"]),
                 "sender_id": str(row["sender_id"]),
-                "sender_display_name": row["sender_display_name"] or "Creator",
+                "sender_display_name": (
+                    row["sender_display_name"] or "Creator"
+                ),
                 "sender_avatar_url": row["sender_avatar_url"],
                 "content": row["content"],
                 "created_at": row["created_at"],
                 "edited_at": row["edited_at"],
+                "is_read": bool(row["is_read"]),
             }
             for row in reversed(rows)
         ]
@@ -430,17 +498,18 @@ def send_message(
 ) -> dict:
 
     current_user_id = _user_id(user)
+
     content = content.strip()
 
     if not content:
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Message cannot be empty.",
         )
 
     if len(content) > 5000:
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Message cannot exceed 5000 characters.",
         )
 
@@ -454,9 +523,12 @@ def send_message(
         recipient_id = db.execute(
             text("""
                 SELECT user_id
+
                 FROM public.conversation_participants
+
                 WHERE conversation_id = :conversation_id
                   AND user_id <> :user_id
+
                 LIMIT 1
             """),
             {
@@ -467,17 +539,23 @@ def send_message(
 
         if not recipient_id:
             raise HTTPException(
-                status_code=404,
+                status_code=status.HTTP_404_NOT_FOUND,
                 detail="Conversation recipient not found.",
             )
 
         sender_profile = db.execute(
             text("""
-                SELECT display_name, avatar_url
+                SELECT
+                    display_name,
+                    avatar_url
+
                 FROM public.profiles
+
                 WHERE id = :user_id
             """),
-            {"user_id": current_user_id},
+            {
+                "user_id": current_user_id,
+            },
         ).mappings().one_or_none()
 
         row = db.execute(
@@ -487,11 +565,13 @@ def send_message(
                     sender_id,
                     content
                 )
+
                 VALUES (
                     :conversation_id,
                     :sender_id,
                     :content
                 )
+
                 RETURNING id, created_at
             """),
             {
@@ -504,9 +584,11 @@ def send_message(
         db.execute(
             text("""
                 UPDATE public.conversations
+
                 SET
                     last_message_at = :created_at,
                     updated_at = NOW()
+
                 WHERE id = :conversation_id
             """),
             {
@@ -522,17 +604,23 @@ def send_message(
             "conversation_id": str(conversation_id),
             "sender_id": current_user_id,
             "recipient_id": str(recipient_id),
+
             "sender_display_name": (
                 sender_profile["display_name"] or "Creator"
-                if sender_profile else "Creator"
+                if sender_profile
+                else "Creator"
             ),
+
             "sender_avatar_url": (
                 sender_profile["avatar_url"]
-                if sender_profile else None
+                if sender_profile
+                else None
             ),
+
             "content": content,
             "created_at": row["created_at"],
             "edited_at": None,
+            "is_read": False,
         }
 
     except HTTPException:
@@ -569,9 +657,12 @@ def mark_conversation_read(
         recipient_id = db.execute(
             text("""
                 SELECT user_id
+
                 FROM public.conversation_participants
+
                 WHERE conversation_id = :conversation_id
                   AND user_id <> :user_id
+
                 LIMIT 1
             """),
             {
@@ -583,7 +674,9 @@ def mark_conversation_read(
         db.execute(
             text("""
                 UPDATE public.conversation_participants
+
                 SET last_read_at = NOW()
+
                 WHERE conversation_id = :conversation_id
                   AND user_id = :user_id
             """),
@@ -598,7 +691,9 @@ def mark_conversation_read(
         return {
             "conversation_id": str(conversation_id),
             "reader_id": current_user_id,
-            "recipient_id": str(recipient_id) if recipient_id else None,
+            "recipient_id": (
+                str(recipient_id) if recipient_id else None
+            ),
             "status": "read",
         }
 
