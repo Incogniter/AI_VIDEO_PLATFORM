@@ -252,9 +252,21 @@ def get_search_suggestions(
             },
         ).mappings().all()
 
+        # The limit represents the total number of suggestions,
+        # not a separate limit for each category.
+        user_count = min(len(users), (limit + 1) // 2)
+        video_count = min(len(videos), limit - user_count)
+
+        # Fill unused slots from the other category.
+        if video_count < limit // 2:
+            user_count = min(len(users), limit - video_count)
+
+        selected_users = users[:user_count]
+        selected_videos = videos[:video_count]
+
         thumbnail_paths = [
             row["thumbnail_path"]
-            for row in videos
+            for row in selected_videos
             if row["thumbnail_path"]
         ]
 
@@ -271,7 +283,7 @@ def get_search_suggestions(
                     ),
                     "avatar_url": row["avatar_url"],
                 }
-                for row in users
+                for row in selected_users
             ],
             "videos": [
                 {
@@ -288,10 +300,9 @@ def get_search_suggestions(
                         row["creator_avatar_url"]
                     ),
                 }
-                for row in videos
+                for row in selected_videos
             ],
         }
-
     except SQLAlchemyError as exc:
         db.rollback()
 
