@@ -352,7 +352,6 @@ def save_video_progress(
 # =========================================================
 # 3. SUBSCRIPTIONS
 # =========================================================
-
 def get_subscription_status(
     db: Session,
     creator_id: UUID,
@@ -364,19 +363,44 @@ def get_subscription_status(
     creator = db.execute(
         text("""
             SELECT
-                id,
-                display_name,
-                avatar_url
-            FROM public.profiles
-            WHERE id = :creator_id
+                u.id,
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url,
+
+                COALESCE(p.bio, '') AS bio
+
+            FROM auth.users u
+
+            LEFT JOIN public.profiles p
+                ON p.id = u.id
+
+            WHERE u.id = :creator_id
+
+            LIMIT 1
         """),
-        {"creator_id": str(creator_id)},
+        {
+            "creator_id": str(creator_id),
+        },
     ).mappings().first()
 
     if not creator:
         raise HTTPException(
             status_code=404,
-            detail="Creator profile not found.",
+            detail="Creator not found.",
         )
 
     count = db.execute(
@@ -385,7 +409,9 @@ def get_subscription_status(
             FROM public.subscriptions
             WHERE creator_id = :creator_id
         """),
-        {"creator_id": str(creator_id)},
+        {
+            "creator_id": str(creator_id),
+        },
     ).scalar_one()
 
     is_subscribed = False
@@ -409,147 +435,13 @@ def get_subscription_status(
         )
 
     return {
-        "creator_id": str(creator_id),
+        "creator_id": str(creator["id"]),
         "display_name": creator["display_name"],
         "avatar_url": creator["avatar_url"],
+        "bio": creator["bio"],
         "subscriber_count": count,
         "is_subscribed": is_subscribed,
     }
-
-
-def subscribe_to_creator(
-    db: Session,
-    creator_id: UUID,
-    user: dict,
-):
-
-    subscriber_id = user_id_from(user)
-
-    if subscriber_id == creator_id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot subscribe to yourself.",
-        )
-
-    try:
-        creator = db.execute(
-            text("""
-                SELECT id
-                FROM auth.users
-                WHERE id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one_or_none()
-
-        if not creator:
-            raise HTTPException(
-                status_code=404,
-                detail="Creator not found.",
-            )
-
-        inserted = db.execute(
-            text("""
-                INSERT INTO public.subscriptions (
-                    subscriber_id,
-                    creator_id
-                )
-                VALUES (
-                    :subscriber_id,
-                    :creator_id
-                )
-                ON CONFLICT (subscriber_id, creator_id)
-                DO NOTHING
-                RETURNING id
-            """),
-            {
-                "subscriber_id": str(subscriber_id),
-                "creator_id": str(creator_id),
-            },
-        ).first()
-
-        if inserted:
-            create_notification(
-                db=db,
-                recipient_id=creator_id,
-                actor_id=subscriber_id,
-                notification_type="new_subscriber",
-                message=f"{_actor_name(user)} subscribed to your channel.",
-            )
-
-        count = db.execute(
-            text("""
-                SELECT COUNT(*)
-                FROM public.subscriptions
-                WHERE creator_id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one()
-
-        db.commit()
-
-        return {
-            "creator_id": str(creator_id),
-            "is_subscribed": True,
-            "subscriber_count": count,
-        }
-
-    except HTTPException:
-        db.rollback()
-        raise
-
-    except SQLAlchemyError as exc:
-        _handle_db_error(
-            db,
-            "Could not subscribe to this creator.",
-            exc,
-        )
-
-
-def unsubscribe_from_creator(
-    db: Session,
-    creator_id: UUID,
-    user: dict,
-):
-
-    subscriber_id = user_id_from(user)
-
-    try:
-        db.execute(
-            text("""
-                DELETE FROM public.subscriptions
-                WHERE subscriber_id = :subscriber_id
-                  AND creator_id = :creator_id
-            """),
-            {
-                "subscriber_id": str(subscriber_id),
-                "creator_id": str(creator_id),
-            },
-        )
-
-        count = db.execute(
-            text("""
-                SELECT COUNT(*)
-                FROM public.subscriptions
-                WHERE creator_id = :creator_id
-            """),
-            {"creator_id": str(creator_id)},
-        ).scalar_one()
-
-        db.commit()
-
-        return {
-            "creator_id": str(creator_id),
-            "is_subscribed": False,
-            "subscriber_count": count,
-        }
-
-    except SQLAlchemyError as exc:
-        _handle_db_error(
-            db,
-            "Could not unsubscribe from this creator.",
-            exc,
-        )
-
 
 # =========================================================
 # 4. VIDEO LIKES / DISLIKES
@@ -717,7 +609,6 @@ def remove_video_reaction(
 # =========================================================
 # 5. COMMENTS
 # =========================================================
-
 def get_video_comments(
     db: Session,
     video_id: UUID,
@@ -737,19 +628,42 @@ def get_video_comments(
                 c.content,
                 c.created_at,
                 c.updated_at,
-                p.display_name,
-                p.avatar_url,
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url,
+
                 (
                     SELECT COUNT(*)
                     FROM public.video_comments r
                     WHERE r.parent_id = c.id
                 ) AS reply_count
+
             FROM public.video_comments c
+
             LEFT JOIN public.profiles p
                 ON p.id = c.user_id
+
+            LEFT JOIN auth.users u
+                ON u.id = c.user_id
+
             WHERE c.video_id = :video_id
               AND c.parent_id IS NULL
+
             ORDER BY c.created_at DESC
+
             LIMIT :limit
             OFFSET :offset
         """),
@@ -767,7 +681,9 @@ def get_video_comments(
             WHERE video_id = :video_id
               AND parent_id IS NULL
         """),
-        {"video_id": str(video_id)},
+        {
+            "video_id": str(video_id),
+        },
     ).scalar_one()
 
     return {
@@ -789,8 +705,7 @@ def get_video_comments(
         "limit": limit,
         "offset": offset,
     }
-
-
+ 
 def get_comment_replies(
     db: Session,
     comment_id: UUID,
@@ -806,7 +721,9 @@ def get_comment_replies(
             WHERE id = :comment_id
               AND parent_id IS NULL
         """),
-        {"comment_id": str(comment_id)},
+        {
+            "comment_id": str(comment_id),
+        },
     ).mappings().first()
 
     if not parent:
@@ -827,13 +744,35 @@ def get_comment_replies(
                 c.content,
                 c.created_at,
                 c.updated_at,
-                p.display_name,
-                p.avatar_url
+
+                COALESCE(
+                    NULLIF(BTRIM(p.display_name), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'display_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'full_name'), ''),
+                    NULLIF(BTRIM(u.raw_user_meta_data ->> 'name'), ''),
+                    NULLIF(SPLIT_PART(u.email, '@', 1), ''),
+                    'Creator'
+                ) AS display_name,
+
+                COALESCE(
+                    p.avatar_url,
+                    u.raw_user_meta_data ->> 'avatar_url',
+                    u.raw_user_meta_data ->> 'picture',
+                    u.raw_user_meta_data ->> 'avatar'
+                ) AS avatar_url
+
             FROM public.video_comments c
+
             LEFT JOIN public.profiles p
                 ON p.id = c.user_id
+
+            LEFT JOIN auth.users u
+                ON u.id = c.user_id
+
             WHERE c.parent_id = :comment_id
+
             ORDER BY c.created_at ASC
+
             LIMIT :limit
             OFFSET :offset
         """),
@@ -850,7 +789,9 @@ def get_comment_replies(
             FROM public.video_comments
             WHERE parent_id = :comment_id
         """),
-        {"comment_id": str(comment_id)},
+        {
+            "comment_id": str(comment_id),
+        },
     ).scalar_one()
 
     return {
@@ -872,8 +813,7 @@ def get_comment_replies(
         "limit": limit,
         "offset": offset,
     }
-
-
+    
 def create_video_comment(
     db: Session,
     video_id: UUID,
