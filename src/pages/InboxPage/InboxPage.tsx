@@ -12,12 +12,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowUp,
-  Check,
   CheckCheck,
   MessageCircle,
-  MoreHorizontal,
   Search,
-  Send,
   UserRound,
   LoaderCircle,
 } from "lucide-react";
