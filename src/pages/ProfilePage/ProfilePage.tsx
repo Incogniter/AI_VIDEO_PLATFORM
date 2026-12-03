@@ -1265,7 +1265,10 @@ function PublicProfileView({ userId }: { userId: string }) {
           />
 
           <div className="public-profile-actions">
-            <strong>{profile.display_name}</strong>
+            <div>
+              <strong>{profile.display_name}</strong>
+              <p>{profile.bio || "No introduction added yet."}</p>
+            </div>
 
             <Button
               variant="contained"
@@ -1278,15 +1281,6 @@ function PublicProfileView({ userId }: { userId: string }) {
             </Button>
           </div>
         </div>
-
-        {/* Read-only bio */}
-
-        <div className="public-profile-bio">
-          <span>About you</span>
-
-          <p>{profile.bio || "No introduction added yet."}</p>
-        </div>
-
         {/* Published library */}
 
         <section className="my-videos-section">
