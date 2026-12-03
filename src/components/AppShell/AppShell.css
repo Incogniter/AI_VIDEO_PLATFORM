@@ -204,7 +204,7 @@
   padding: 0 42px;
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 24px;
@@ -219,6 +219,7 @@
   height: 40px;
   max-width: 580px;
   flex: 1;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -255,6 +256,7 @@
   padding: 3px 6px;
   font-size: 9px;
   color: #737979;
+  white-space: nowrap;
 }
 
 .search-clear {
@@ -274,6 +276,138 @@
 .search-clear:hover {
   color: white;
   background: #292d2f;
+}
+
+/* Search Suggestions Dropdown */
+
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: 100%;
+  max-height: 440px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 30;
+  padding: 9px;
+  box-sizing: border-box;
+  border: 1px solid #303638;
+  border-radius: 12px;
+  background: #151819;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+  scrollbar-width: thin;
+  scrollbar-color: #454c43 transparent;
+}
+
+.search-suggestions::-webkit-scrollbar {
+  width: 6px;
+}
+
+.search-suggestions::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.search-suggestions::-webkit-scrollbar-thumb {
+  background: #454c43;
+  border-radius: 10px;
+}
+
+.search-suggestion-group {
+  display: grid;
+  gap: 4px;
+}
+
+.search-suggestion-group + .search-suggestion-group {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid #303638;
+}
+
+.search-suggestion-heading {
+  padding: 5px 9px;
+  color: #89928d;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1.2px;
+}
+
+.search-suggestion-item {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+
+.search-suggestion-item:hover,
+.search-suggestion-item.active {
+  background: #242b25;
+}
+
+.search-suggestion-item:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: -2px;
+}
+
+.search-suggestion-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.search-suggestion-copy strong {
+  overflow: hidden;
+  color: #f0f2ed;
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggestion-copy small {
+  overflow: hidden;
+  color: #929a95;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggestion-thumbnail {
+  width: 76px;
+  height: 45px;
+  flex: 0 0 76px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #242c1c;
+  color: var(--lime);
+}
+
+.search-suggestion-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.search-suggestion-state {
+  padding: 22px 12px;
+  color: #a1aaa4;
+  font-size: 11px;
+  text-align: center;
+}
+
+.search-suggestion-state.error {
+  color: #ffaaa4;
 }
 
 /* Header Actions */
@@ -436,7 +570,6 @@
 /* Mobile */
 
 @media (max-width: 760px) {
-
   .top-avatar {
     width: 27px;
     height: 27px;
@@ -502,20 +635,20 @@
 
   /* Expanded Search */
 
-.search-box.search-box-open {
-  position: absolute;
-  left: 50px;
-  right: 96px;
-  top: 12px;
-  max-width: none;
-  height: 39px;
-  flex: auto;
-  justify-content: flex-start;
-  padding: 0 10px;
-  background: #17191b;
-  border-color: #343839;
-  z-index: 4;
-}
+  .search-box.search-box-open {
+    position: absolute;
+    left: 50px;
+    right: 96px;
+    top: 12px;
+    max-width: none;
+    height: 39px;
+    flex: auto;
+    justify-content: flex-start;
+    padding: 0 10px;
+    background: #17191b;
+    border-color: #343839;
+    z-index: 15;
+  }
 
   .search-box.search-box-open input {
     display: block;
@@ -527,6 +660,16 @@
 
   .search-box.search-box-open .search-clear {
     display: grid;
+  }
+
+  /* Mobile Search Suggestions */
+
+  .search-box.search-box-open .search-suggestions {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    width: min(440px, calc(100vw - 66px));
+    max-height: 55vh;
   }
 
   /* Header Actions */
@@ -605,7 +748,6 @@
 /* Small Mobile Screens */
 
 @media (max-width: 380px) {
-
   .mobile-brand {
     font-size: 14px;
     gap: 6px;
@@ -631,5 +773,14 @@
   .page-content {
     padding-left: 12px;
     padding-right: 12px;
+  }
+
+  .search-box.search-box-open {
+    left: 44px;
+    right: 88px;
+  }
+
+  .search-box.search-box-open .search-suggestions {
+    width: calc(100vw - 56px);
   }
 }

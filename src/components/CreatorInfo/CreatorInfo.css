@@ -13,8 +13,18 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 9px;
+  cursor: pointer;
 }
-
+.watch-creator-identity:hover .watch-creator-copy strong {
+  color: var(--lime);
+}
+.watch-creator-identity:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 4px;
+}
 .watch-creator-copy {
   display: grid;
   gap: 4px;

@@ -19,7 +19,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-
+import { useQuery } from "@tanstack/react-query";
+import { getSearchSuggestions } from "../../api/profiles";
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
 import { getDisplayName } from "../../auth/profile";
@@ -47,7 +48,8 @@ const links: {
 export default function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const navigate = useNavigate();
 
   const { user } = useAuth();
@@ -96,7 +98,56 @@ export default function AppShell() {
       document.removeEventListener("keydown", handleEscape);
     };
   }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+      setActiveSuggestion(-1);
+    }, 250);
 
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const suggestionsQuery = useQuery({
+    queryKey: ["search-suggestions", debouncedQuery],
+    queryFn: () => getSearchSuggestions(debouncedQuery),
+    enabled: searchOpen && debouncedQuery.length >= 2,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const suggestions = [
+    ...(suggestionsQuery.data?.users ?? []).map((item) => ({
+      type: "user" as const,
+      id: item.user_id,
+      title: item.display_name,
+      avatarUrl: item.avatar_url,
+    })),
+    ...(suggestionsQuery.data?.videos ?? []).map((item) => ({
+      type: "video" as const,
+      id: item.video_id,
+      title: item.title,
+      thumbnailUrl: item.thumbnail_url,
+      creatorName: item.creator_display_name,
+    })),
+  ];
+  function selectSuggestion(index: number) {
+    const item = suggestions[index];
+
+    if (!item) return;
+
+    if (item.type === "user") {
+      navigate(
+        user?.id === item.id
+          ? APP_ROUTES.profile
+          : `/users/${encodeURIComponent(item.id)}`,
+      );
+    } else {
+      navigate(`/watch/${encodeURIComponent(item.id)}`);
+    }
+
+    setQuery("");
+    setDebouncedQuery("");
+    setActiveSuggestion(-1);
+    setSearchOpen(false);
+  }
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -292,10 +343,124 @@ export default function AppShell() {
                 aria-label="Search videos, creators, topics"
                 placeholder="Search videos, creators, topics..."
                 value={query}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+
+                    setActiveSuggestion((current) =>
+                      Math.min(current + 1, suggestions.length - 1),
+                    );
+                  }
+
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault();
+
+                    setActiveSuggestion((current) => Math.max(current - 1, 0));
+                  }
+
+                  if (event.key === "Enter" && activeSuggestion >= 0) {
+                    event.preventDefault();
+                    selectSuggestion(activeSuggestion);
+                  }
+
+                  if (event.key === "Escape") {
+                    setActiveSuggestion(-1);
+                    setSearchOpen(false);
+                  }
+                }}
                 onChange={(event) => setQuery(event.target.value)}
                 onFocus={() => setSearchOpen(true)}
               />
+              {searchOpen && query.trim().length >= 2 && (
+                <div className="search-suggestions">
+                  {debouncedQuery.length <
+                  2 ? null : suggestionsQuery.isFetching ? (
+                    <div className="search-suggestion-state">Searching...</div>
+                  ) : suggestionsQuery.isError ? (
+                    <div className="search-suggestion-state error">
+                      Suggestions are temporarily unavailable.
+                    </div>
+                  ) : suggestions.length === 0 ? (
+                    <div className="search-suggestion-state">
+                      No people or videos found.
+                    </div>
+                  ) : (
+                    <>
+                      {suggestionsQuery.data?.users.length ? (
+                        <div className="search-suggestion-group">
+                          <span className="search-suggestion-heading">
+                            PEOPLE
+                          </span>
 
+                          {suggestions.map((item, index) => {
+                            if (item.type !== "user") return null;
+
+                            return (
+                              <button
+                                key={`user-${item.id}`}
+                                type="button"
+                                className={`search-suggestion-item ${
+                                  activeSuggestion === index ? "active" : ""
+                                }`}
+                                onMouseEnter={() => setActiveSuggestion(index)}
+                                onClick={() => selectSuggestion(index)}
+                              >
+                                <UserAvatar
+                                  user={null}
+                                  name={item.title}
+                                  avatarUrl={item.avatarUrl}
+                                />
+
+                                <span className="search-suggestion-copy">
+                                  <strong>{item.title}</strong>
+                                  <small>Creator</small>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+
+                      {suggestionsQuery.data?.videos.length ? (
+                        <div className="search-suggestion-group">
+                          <span className="search-suggestion-heading">
+                            VIDEOS
+                          </span>
+
+                          {suggestions.map((item, index) => {
+                            if (item.type !== "video") return null;
+
+                            return (
+                              <button
+                                key={`video-${item.id}`}
+                                type="button"
+                                className={`search-suggestion-item ${
+                                  activeSuggestion === index ? "active" : ""
+                                }`}
+                                onMouseEnter={() => setActiveSuggestion(index)}
+                                onClick={() => selectSuggestion(index)}
+                              >
+                                <div className="search-suggestion-thumbnail">
+                                  {item.thumbnailUrl ? (
+                                    <img src={item.thumbnailUrl} alt="" />
+                                  ) : (
+                                    <Search size={16} />
+                                  )}
+                                </div>
+
+                                <span className="search-suggestion-copy">
+                                  <strong>{item.title}</strong>
+                                  <small>{item.creatorName}</small>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              )}
               {/* Clear Search */}
               {query && (
                 <button
