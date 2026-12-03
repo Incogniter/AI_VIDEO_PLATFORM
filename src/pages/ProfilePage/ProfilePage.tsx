@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 
 import { getCurrentBackendUser } from "../../api/auth";
-
+import { useNavigate } from "react-router-dom";
 import {
   deleteVideo,
   updateVideoVisibility,
@@ -85,7 +85,7 @@ export default function ProfilePage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [avatarError, setAvatarError] = useState("");
-
+const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -785,19 +785,35 @@ useEffect(() => {
                   <article className="my-video-row" key={video.video_id}>
                     {/* Thumbnail */}
 
-                    <div className="my-video-icon">
+                    {/* Thumbnail */}
+
+                    <button
+                      type="button"
+                      className={`my-video-icon ${
+                        video.status === "ready" ? "is-clickable" : ""
+                      }`}
+                      disabled={video.status !== "ready"}
+                      onClick={() => navigate(`/watch/${video.video_id}`)}
+                      aria-label={`Watch ${video.title}`}
+                    >
                       {video.thumbnail_url ? (
-                        <img src={video.thumbnail_url} alt={video.title} />
+                        <img src={video.thumbnail_url} alt="" />
                       ) : (
                         <FileVideo2 size={21} />
                       )}
-                    </div>
+                    </button>
 
                     {/* Video information */}
 
                     <div className="my-video-details">
-                      <strong>{video.title}</strong>
-
+                      <button
+                        type="button"
+                        className="my-video-title-button"
+                        disabled={video.status !== "ready"}
+                        onClick={() => navigate(`/watch/${video.video_id}`)}
+                      >
+                        {video.title}
+                      </button>
                       <span>
                         <strong>
                           {video.description || "No description provided"}
