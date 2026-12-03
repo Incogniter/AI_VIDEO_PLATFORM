@@ -766,8 +766,9 @@ export function useNotifications(enabled = true) {
     queryKey: watchKeys.notifications,
     queryFn: () => getNotifications(),
     enabled,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
