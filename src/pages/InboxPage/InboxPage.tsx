@@ -62,6 +62,7 @@ function formatConversationTime(value: string | null) {
   }
 
   const yesterday = new Date(now);
+
   yesterday.setDate(now.getDate() - 1);
 
   const isYesterday =
@@ -79,7 +80,6 @@ function formatConversationTime(value: string | null) {
 
 function formatDateDivider(value: string) {
   const date = new Date(value);
-
   const today = new Date();
 
   if (date.toDateString() === today.toDateString()) {
@@ -87,6 +87,7 @@ function formatDateDivider(value: string) {
   }
 
   const yesterday = new Date();
+
   yesterday.setDate(yesterday.getDate() - 1);
 
   if (date.toDateString() === yesterday.toDateString()) {
@@ -134,7 +135,20 @@ function MessageBubble({
         <div className="chat-message-meta">
           <span>{formatMessageTime(message.created_at)}</span>
 
-          {own && <CheckCheck size={13} className="message-read-icon" />}
+          {own && (
+            <span
+              title={message.is_read ? "Read" : "Sent"}
+              className="message-read-tooltip"
+            >
+              <CheckCheck
+                size={14}
+                className={`message-read-icon ${
+                  message.is_read ? "is-read" : "is-sent"
+                }`}
+                aria-label={message.is_read ? "Read" : "Sent"}
+              />
+            </span>
+          )}
         </div>
       </div>
     </div>
@@ -234,9 +248,9 @@ export default function InboxPage() {
 
   const previousMessageCount = useRef(0);
 
-  // ---------------------------------------------------
-  // Queries
-  // ---------------------------------------------------
+  // ===================================================
+  // QUERIES
+  // ===================================================
 
   const conversationsQuery = useConversations(Boolean(user));
 
@@ -253,9 +267,9 @@ export default function InboxPage() {
     [messagesQuery.data],
   );
 
-  // ---------------------------------------------------
-  // Mutations
-  // ---------------------------------------------------
+  // ===================================================
+  // MUTATIONS
+  // ===================================================
 
   const createConversationMutation = useCreateConversation();
 
@@ -263,9 +277,9 @@ export default function InboxPage() {
 
   const markReadMutation = useMarkConversationRead();
 
-  // ---------------------------------------------------
-  // Profile-to-chat navigation
-  // ---------------------------------------------------
+  // ===================================================
+  // PROFILE-TO-CHAT NAVIGATION
+  // ===================================================
 
   useEffect(() => {
     if (!requestedUserId || !user?.id) return;
@@ -295,7 +309,9 @@ export default function InboxPage() {
           {
             conversation: result.conversation_id,
           },
-          { replace: true },
+          {
+            replace: true,
+          },
         );
       } catch (error) {
         if (active) {
@@ -313,13 +329,14 @@ export default function InboxPage() {
     return () => {
       active = false;
     };
+
     // Only react to a new requested user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedUserId, user?.id]);
 
-  // ---------------------------------------------------
-  // Restore selected conversation from URL
-  // ---------------------------------------------------
+  // ===================================================
+  // RESTORE SELECTED CONVERSATION FROM URL
+  // ===================================================
 
   useEffect(() => {
     if (!requestedConversationId) return;
@@ -329,21 +346,23 @@ export default function InboxPage() {
     setMobileChatOpen(true);
   }, [requestedConversationId]);
 
-  // ---------------------------------------------------
-  // Mark conversation as read
-  // ---------------------------------------------------
+  // ===================================================
+  // MARK CONVERSATION AS READ
+  // ===================================================
 
   useEffect(() => {
-    if (!activeConversationId) return;
+    if (!activeConversationId || !messagesQuery.isSuccess) {
+      return;
+    }
 
     markReadMutation.mutate(activeConversationId);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConversationId]);
+  }, [activeConversationId, messagesQuery.isSuccess]);
 
-  // ---------------------------------------------------
-  // Auto scroll
-  // ---------------------------------------------------
+  // ===================================================
+  // AUTO SCROLL
+  // ===================================================
 
   useEffect(() => {
     const currentCount = messages.length;
@@ -359,9 +378,9 @@ export default function InboxPage() {
     previousMessageCount.current = currentCount;
   }, [messages.length, messagesQuery.isFetchingNextPage]);
 
-  // ---------------------------------------------------
-  // Conversation filtering
-  // ---------------------------------------------------
+  // ===================================================
+  // CONVERSATION FILTERING
+  // ===================================================
 
   const filteredConversations = useMemo(() => {
     const normalized = search.trim().toLowerCase();
@@ -373,9 +392,9 @@ export default function InboxPage() {
     );
   }, [conversations, search]);
 
-  // ---------------------------------------------------
-  // Select conversation
-  // ---------------------------------------------------
+  // ===================================================
+  // SELECT CONVERSATION
+  // ===================================================
 
   function selectConversation(conversation: Conversation) {
     setActiveConversationId(conversation.conversation_id);
@@ -389,13 +408,15 @@ export default function InboxPage() {
       {
         conversation: conversation.conversation_id,
       },
-      { replace: true },
+      {
+        replace: true,
+      },
     );
   }
 
-  // ---------------------------------------------------
-  // Send message
-  // ---------------------------------------------------
+  // ===================================================
+  // SEND MESSAGE
+  // ===================================================
 
   async function handleSendMessage(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -414,8 +435,6 @@ export default function InboxPage() {
         conversationId: activeConversationId,
         content,
       });
-
-      markReadMutation.mutate(activeConversationId);
     } catch (error) {
       setMessage(content);
 
@@ -425,6 +444,10 @@ export default function InboxPage() {
     }
   }
 
+  // ===================================================
+  // COMPOSER KEYBOARD
+  // ===================================================
+
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (
       event.key === "Enter" &&
@@ -432,13 +455,14 @@ export default function InboxPage() {
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
+
       void handleSendMessage();
     }
   }
 
-  // ---------------------------------------------------
-  // Load older messages
-  // ---------------------------------------------------
+  // ===================================================
+  // LOAD OLDER MESSAGES
+  // ===================================================
 
   async function loadOlderMessages() {
     if (!messagesQuery.hasNextPage || messagesQuery.isFetchingNextPage) {
@@ -446,6 +470,7 @@ export default function InboxPage() {
     }
 
     const container = messageContainerRef.current;
+
     const oldHeight = container?.scrollHeight ?? 0;
 
     await messagesQuery.fetchNextPage();
@@ -459,28 +484,30 @@ export default function InboxPage() {
     });
   }
 
-  // ---------------------------------------------------
-  // Back to conversation list
-  // ---------------------------------------------------
+  // ===================================================
+  // BACK TO CONVERSATION LIST
+  // ===================================================
 
   function backToConversations() {
     setMobileChatOpen(false);
   }
 
-  // ---------------------------------------------------
-  // Render
-  // ---------------------------------------------------
+  // ===================================================
+  // RENDER
+  // ===================================================
 
   if (!user) return null;
 
   return (
     <section className="inbox-page">
-      {/* Header */}
+      {/* HEADER */}
 
       <div className="inbox-page-header">
         <div>
           <p className="eyebrow">YOUR SPACE</p>
+
           <h1>Messages</h1>
+
           <p>Conversations with your community.</p>
         </div>
 
@@ -488,6 +515,8 @@ export default function InboxPage() {
           <MessageCircle size={21} />
         </div>
       </div>
+
+      {/* ERROR */}
 
       {pageError && (
         <div className="chat-page-error" role="alert">
@@ -499,12 +528,14 @@ export default function InboxPage() {
         </div>
       )}
 
-      {/* Chat Layout */}
+      {/* CHAT LAYOUT */}
 
       <div
         className={`chat-layout ${mobileChatOpen ? "mobile-chat-active" : ""}`}
       >
-        {/* LEFT: CONVERSATIONS */}
+        {/* ===========================================
+            LEFT: CONVERSATIONS
+        =========================================== */}
 
         <aside className="chat-sidebar">
           <div className="chat-sidebar-header">
@@ -519,7 +550,7 @@ export default function InboxPage() {
             </div>
           </div>
 
-          {/* Search */}
+          {/* SEARCH */}
 
           <div className="chat-search">
             <Search size={16} />
@@ -532,12 +563,13 @@ export default function InboxPage() {
             />
           </div>
 
-          {/* Conversation List */}
+          {/* CONVERSATION LIST */}
 
           <div className="conversation-list">
             {conversationsQuery.isLoading && (
               <div className="chat-state">
                 <LoaderCircle className="spin" size={23} />
+
                 <span>Loading conversations...</span>
               </div>
             )}
@@ -587,7 +619,9 @@ export default function InboxPage() {
           </div>
         </aside>
 
-        {/* RIGHT: CHAT WINDOW */}
+        {/* ===========================================
+            RIGHT: CHAT WINDOW
+        =========================================== */}
 
         <main className="chat-main">
           {!activeConversationId ? (
@@ -605,7 +639,7 @@ export default function InboxPage() {
             </div>
           ) : (
             <>
-              {/* Conversation Header */}
+              {/* CONVERSATION HEADER */}
 
               <header className="chat-main-header">
                 <button
@@ -652,7 +686,7 @@ export default function InboxPage() {
                 )}
               </header>
 
-              {/* Messages */}
+              {/* MESSAGES */}
 
               <div className="chat-messages" ref={messageContainerRef}>
                 {messagesQuery.hasNextPage && (
@@ -671,6 +705,7 @@ export default function InboxPage() {
                 {messagesQuery.isLoading && (
                   <div className="chat-state">
                     <LoaderCircle className="spin" size={24} />
+
                     <span>Loading messages...</span>
                   </div>
                 )}
@@ -728,7 +763,7 @@ export default function InboxPage() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer */}
+              {/* COMPOSER */}
 
               <form className="chat-composer" onSubmit={handleSendMessage}>
                 <textarea
