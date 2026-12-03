@@ -1182,9 +1182,7 @@ function PublicProfileView({ userId }: { userId: string }) {
           )}
 
           {videos.length > 0 && (
-            <div className="public-library-scroll">
               <div className="profile-library-scroll">
-
               <div className="my-videos-list">
                 {videos.map((video) => (
                   <article className="my-video-row" key={video.video_id}>
@@ -1233,7 +1231,6 @@ function PublicProfileView({ userId }: { userId: string }) {
                 ))}
               </div>
               </div>
-            </div>
           )}
         </section>
       </div>
