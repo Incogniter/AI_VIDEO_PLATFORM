@@ -9,10 +9,6 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
-# =====================================================
-# HELPERS
-# =====================================================
-
 def _user_id(user: dict) -> str:
     try:
         return str(UUID(str(user["id"])))
@@ -25,7 +21,6 @@ def _user_id(user: dict) -> str:
 
 def _handle_database_error(db: Session, message: str, exc: Exception):
     db.rollback()
-
     logger.exception(message)
 
     raise HTTPException(
@@ -39,7 +34,6 @@ def _ensure_participant(
     conversation_id: UUID,
     user_id: str,
 ) -> None:
-
     participant = db.execute(
         text("""
             SELECT 1
@@ -80,7 +74,6 @@ def create_or_get_conversation(
         )
 
     try:
-        # Both accounts must have profiles.
         profiles = db.execute(
             text("""
                 SELECT id
@@ -99,7 +92,6 @@ def create_or_get_conversation(
                 detail="User profile not found.",
             )
 
-        # Sorting creates the same key regardless of who starts the chat.
         direct_key = ":".join(sorted([
             current_user_id,
             recipient,
@@ -245,6 +237,24 @@ def get_conversations(
             {"user_id": current_user_id},
         ).scalar_one()
 
+        unread_total = db.execute(
+            text("""
+                SELECT COUNT(*)
+                FROM public.messages m
+
+                JOIN public.conversation_participants cp
+                    ON cp.conversation_id = m.conversation_id
+
+                WHERE cp.user_id = :user_id
+                  AND m.sender_id <> :user_id
+                  AND (
+                      cp.last_read_at IS NULL
+                      OR m.created_at > cp.last_read_at
+                  )
+            """),
+            {"user_id": current_user_id},
+        ).scalar_one()
+
         return {
             "items": [
                 {
@@ -267,6 +277,7 @@ def get_conversations(
                 for row in rows
             ],
             "total": total,
+            "unread_total": int(unread_total),
             "limit": limit,
             "offset": offset,
         }
@@ -440,6 +451,35 @@ def send_message(
             current_user_id,
         )
 
+        recipient_id = db.execute(
+            text("""
+                SELECT user_id
+                FROM public.conversation_participants
+                WHERE conversation_id = :conversation_id
+                  AND user_id <> :user_id
+                LIMIT 1
+            """),
+            {
+                "conversation_id": str(conversation_id),
+                "user_id": current_user_id,
+            },
+        ).scalar_one_or_none()
+
+        if not recipient_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Conversation recipient not found.",
+            )
+
+        sender_profile = db.execute(
+            text("""
+                SELECT display_name, avatar_url
+                FROM public.profiles
+                WHERE id = :user_id
+            """),
+            {"user_id": current_user_id},
+        ).mappings().one_or_none()
+
         row = db.execute(
             text("""
                 INSERT INTO public.messages (
@@ -481,8 +521,18 @@ def send_message(
             "message_id": str(row["id"]),
             "conversation_id": str(conversation_id),
             "sender_id": current_user_id,
+            "recipient_id": str(recipient_id),
+            "sender_display_name": (
+                sender_profile["display_name"] or "Creator"
+                if sender_profile else "Creator"
+            ),
+            "sender_avatar_url": (
+                sender_profile["avatar_url"]
+                if sender_profile else None
+            ),
             "content": content,
             "created_at": row["created_at"],
+            "edited_at": None,
         }
 
     except HTTPException:
@@ -516,6 +566,20 @@ def mark_conversation_read(
             current_user_id,
         )
 
+        recipient_id = db.execute(
+            text("""
+                SELECT user_id
+                FROM public.conversation_participants
+                WHERE conversation_id = :conversation_id
+                  AND user_id <> :user_id
+                LIMIT 1
+            """),
+            {
+                "conversation_id": str(conversation_id),
+                "user_id": current_user_id,
+            },
+        ).scalar_one_or_none()
+
         db.execute(
             text("""
                 UPDATE public.conversation_participants
@@ -533,6 +597,8 @@ def mark_conversation_read(
 
         return {
             "conversation_id": str(conversation_id),
+            "reader_id": current_user_id,
+            "recipient_id": str(recipient_id) if recipient_id else None,
             "status": "read",
         }
 

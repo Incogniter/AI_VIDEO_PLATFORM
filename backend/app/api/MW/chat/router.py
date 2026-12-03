@@ -13,6 +13,7 @@ from app.api.MW.chat.service import (
     send_message,
 )
 from app.db.session import get_db
+from app.realtime.connection_manager import manager
 
 router = APIRouter(
     prefix="/chat",
@@ -74,28 +75,52 @@ def list_messages(
 
 
 @router.post("/conversations/{conversation_id}/messages")
-def create_message(
+async def create_message(
     conversation_id: UUID,
     body: SendMessageBody,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
-    return send_message(
+    result = send_message(
         db=db,
         user=user,
         conversation_id=conversation_id,
         content=body.content,
     )
 
+    # The database commit has completed before this event is published.
+    await manager.broadcast(
+        f"user:{result['recipient_id']}",
+        {
+            "type": "chat.message.created",
+            "payload": result,
+        },
+    )
+
+    return result
+
 
 @router.post("/conversations/{conversation_id}/read")
-def read_conversation(
+async def read_conversation(
     conversation_id: UUID,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
-    return mark_conversation_read(
+    result = mark_conversation_read(
         db=db,
         user=user,
         conversation_id=conversation_id,
     )
+
+    recipient_id = result.get("recipient_id")
+
+    if recipient_id:
+        await manager.broadcast(
+            f"user:{recipient_id}",
+            {
+                "type": "chat.message.read",
+                "payload": result,
+            },
+        )
+
+    return result
