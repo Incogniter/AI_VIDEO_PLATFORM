@@ -70,7 +70,10 @@
 .my-video-title-button:hover:not(:disabled) {
   color: #829bff;
 }
-
+.public-profile-identity {
+  display: flex;
+  flex-direction: column;
+}
 .my-video-title-button:disabled {
   cursor: default;
   opacity: 1;

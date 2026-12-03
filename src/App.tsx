@@ -6,12 +6,11 @@ import AppShell from './components/AppShell/AppShell'
 
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage/DiscoverPage'))
 const ExplorePage = lazy(() => import('./pages/ExplorePage/ExplorePage'))
-const PlaceholderPage = lazy(() => import('./pages/PlaceholderPage/PlaceholderPage'))
 const UploadPage = lazy(() => import('./pages/UploadPage/UploadPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage/ProfilePage'))
 const MobileVerifyPage = lazy(() => import('./pages/MobileVerifyPage/MobileVerifyPage'))
 const WatchPage = lazy(() => import("./pages/WatchPage/WatchPage"));
-
+const InboxPage = lazy(() => import("./pages/InboxPage/InboxPage"));
 export default function App() {
   return (
     <Routes>
@@ -27,11 +26,7 @@ export default function App() {
           path={APP_ROUTES.inbox.slice(1)}
           element={
             <RequireAuth>
-              <PlaceholderPage
-                title="Your conversations"
-                eyebrow="MESSAGES"
-                description="Messages and shared videos will show up here."
-              />
+              <InboxPage />
             </RequireAuth>
           }
         />

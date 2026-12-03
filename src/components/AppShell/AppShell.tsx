@@ -41,7 +41,7 @@ const links: {
   { label: "Home", to: APP_ROUTES.home, icon: House },
   { label: "Explore", to: APP_ROUTES.explore, icon: Compass },
   { label: "Upload", icon: Plus },
-  { label: "Inbox", to: APP_ROUTES.inbox, icon: MessageCircle, badge: "2" },
+  { label: "Inbox", to: APP_ROUTES.inbox, icon: MessageCircle },
   { label: "You", to: APP_ROUTES.profile, icon: UserRound },
 ];
 
