@@ -216,10 +216,6 @@ async def run_outbox_dispatcher(
                         event_id,
                     )
 
-                    await asyncio.to_thread(
-                        mark_event_processed,
-                        event_id,
-                    )
 
                 except Exception as exc:
 
