@@ -36,6 +36,7 @@ export type ChatMessage = {
   content: string;
   created_at: string;
   edited_at: string | null;
+  is_read: boolean;
 };
 
 export type MessagesResponse = {
@@ -52,6 +53,13 @@ export type CreateConversationResponse = {
 export type SendMessageResponse = ChatMessage & {
   conversation_id: string;
   recipient_id: string;
+};
+
+export type ReadConversationResponse = {
+  conversation_id: string;
+  reader_id: string;
+  recipient_id: string | null;
+  status: string;
 };
 
 // =====================================================
@@ -110,7 +118,7 @@ export async function sendMessage(conversationId: string, content: string) {
 }
 
 export async function markConversationRead(conversationId: string) {
-  const { data } = await apiClient.post(
+  const { data } = await apiClient.post<ReadConversationResponse>(
     `/chat/conversations/${encodeURIComponent(conversationId)}/read`,
   );
 

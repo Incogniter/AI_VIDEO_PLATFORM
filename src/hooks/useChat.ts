@@ -33,15 +33,10 @@ export const chatKeys = {
 export function useConversations(enabled = true) {
   return useQuery({
     queryKey: chatKeys.conversations(),
-
     queryFn: () => getConversations(50, 0),
-
     enabled,
-
     staleTime: 10_000,
-
     refetchOnWindowFocus: true,
-
     retry: 1,
   });
 }
@@ -124,7 +119,7 @@ export function useSendMessage() {
 }
 
 // =====================================================
-// READ RECEIPT
+// MARK CONVERSATION READ
 // =====================================================
 
 export function useMarkConversationRead() {
@@ -133,10 +128,16 @@ export function useMarkConversationRead() {
   return useMutation({
     mutationFn: markConversationRead,
 
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: chatKeys.conversations(),
-      });
+    onSuccess: async (_data, conversationId) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: chatKeys.conversations(),
+        }),
+
+        queryClient.invalidateQueries({
+          queryKey: chatKeys.messages(conversationId),
+        }),
+      ]);
     },
   });
 }

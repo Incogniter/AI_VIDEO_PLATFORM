@@ -36,7 +36,6 @@ export function useNotificationRealtime(userId: string | undefined) {
 
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
-
     let reconnectAttempts = 0;
 
     const refreshNotifications = () => {
@@ -49,10 +48,6 @@ export function useNotificationRealtime(userId: string | undefined) {
 
     const refreshChat = () => {
       if (disposed) return;
-
-      void queryClient.invalidateQueries({
-        queryKey: chatKeys.conversations(),
-      });
 
       void queryClient.invalidateQueries({
         queryKey: chatKeys.all,
@@ -93,7 +88,6 @@ export function useNotificationRealtime(userId: string | undefined) {
       if (activeConversationId === payload.conversation_id) {
         try {
           await markConversationRead(payload.conversation_id);
-
           refreshChat();
         } catch (error) {
           console.error(
@@ -106,6 +100,18 @@ export function useNotificationRealtime(userId: string | undefined) {
       }
 
       showChatToast(payload);
+    }
+
+    function handleChatRead(payload: NonNullable<RealtimeEvent["payload"]>) {
+      if (!payload.conversation_id) return;
+
+      // The message history API calculates is_read from last_read_at.
+      // Refetch the affected conversation's messages and conversation list.
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.messages(payload.conversation_id),
+      });
+
+      refreshChat();
     }
 
     function scheduleReconnect() {
@@ -209,7 +215,9 @@ export function useNotificationRealtime(userId: string | undefined) {
           }
 
           if (event.type === "chat.message.read") {
-            refreshChat();
+            if (event.payload) {
+              handleChatRead(event.payload);
+            }
           }
         };
 

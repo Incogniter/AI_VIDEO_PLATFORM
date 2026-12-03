@@ -488,7 +488,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
+.message-read-tooltip {
+  display: inline-flex;
+  align-items: center;
+  cursor: help;
+}
 .own-message .chat-message-bubble {
   border-color: #52633d;
   border-radius: 13px 13px 3px 13px;
@@ -505,6 +509,15 @@
 }
 
 .message-read-icon {
+  flex: none;
+  transition: color .2s ease;
+}
+
+.message-read-icon.is-sent {
+  color: #78827b;
+}
+
+.message-read-icon.is-read {
   color: #9fc879;
 }
 
