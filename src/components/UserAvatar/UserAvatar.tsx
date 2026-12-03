@@ -10,7 +10,7 @@ type Props = {
   name: string;
   avatarUrl?: string | null;
   className?: string;
-  size?: "small" | "large";
+  size?: "small" | "large" | "medium";
 };
 
 export default function UserAvatar({
