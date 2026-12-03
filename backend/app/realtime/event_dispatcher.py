@@ -191,12 +191,31 @@ async def run_outbox_dispatcher(
 
                     event = serialize_event(row)
 
-                    await manager.publish_event(event)
+                    delivered = await manager.publish_event(event)
+
+                    if delivered == 0:
+                        logger.warning(
+                            "Realtime event had no local WebSocket recipients. "
+                            "event_id=%s type=%s aggregate=%s:%s",
+                            event_id,
+                            event["type"],
+                            event["aggregate_type"],
+                            event["aggregate_id"],
+                        )
+                    else:
+                        logger.info(
+                            "Realtime event delivered. "
+                            "event_id=%s type=%s recipients=%s",
+                            event_id,
+                            event["type"],
+                            delivered,
+                        )
 
                     await asyncio.to_thread(
                         mark_event_processed,
                         event_id,
                     )
+
 
                 except Exception as exc:
 
