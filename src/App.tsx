@@ -35,6 +35,7 @@ export default function App() {
             </RequireAuth>
           }
         />
+        <Route path="users/:userId" element={<ProfilePage />} />
         <Route path={APP_ROUTES.profile.slice(1)} element={<ProfilePage />} />
         <Route path="watch/:videoId" element={<WatchPage />} />
         <Route path="*" element={<Navigate to={APP_ROUTES.home} replace />} />

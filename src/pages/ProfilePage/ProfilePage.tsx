@@ -5,7 +5,8 @@ import {
   type FormEvent,
   type ChangeEvent,
 } from "react";
-
+import {} from "react-router-dom";
+import { getPublicProfile, getPublicProfileVideos } from "../../api/profiles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -24,10 +25,11 @@ import {
   Trash2,
   RefreshCw,
   Camera,
+  MessageCircle,
 } from "lucide-react";
 
 import { getCurrentBackendUser } from "../../api/auth";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   deleteVideo,
   updateVideoVisibility,
@@ -69,7 +71,9 @@ export default function ProfilePage() {
   const { requestAuth } = useAuthDialog();
 
   const queryClient = useQueryClient();
+  const { userId: publicUserId } = useParams<{ userId: string }>();
 
+  const isPublicProfile = Boolean(publicUserId);
   // --------------------------------------------------
   // Profile state
   // --------------------------------------------------
@@ -85,7 +89,7 @@ export default function ProfilePage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [avatarError, setAvatarError] = useState("");
-const navigate = useNavigate();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -106,7 +110,7 @@ const navigate = useNavigate();
   // --------------------------------------------------
 
   const videosQuery = useMyVideos({
-    enabled: Boolean(user) && !isAuthLoading,
+    enabled: Boolean(user) && !isAuthLoading && !isPublicProfile,
   });
 
   const videos = videosQuery.data?.pages.flatMap((page) => page.items) ?? [];
@@ -559,49 +563,49 @@ const navigate = useNavigate();
   // Infinite scrolling
   // --------------------------------------------------
 
-useEffect(() => {
-  const sentinel = loadMoreRef.current;
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
 
-  if (!sentinel || !hasNextPage || isFetching || isFetchNextPageError) {
-    return;
-  }
+    if (!sentinel || !hasNextPage || isFetching || isFetchNextPageError) {
+      return;
+    }
 
-  const observer = new IntersectionObserver(
-    async ([entry]) => {
-      if (
-        !entry.isIntersecting ||
-        isLoadingMoreRef.current ||
-        !hasNextPage ||
-        isFetching
-      ) {
-        return;
-      }
+    const observer = new IntersectionObserver(
+      async ([entry]) => {
+        if (
+          !entry.isIntersecting ||
+          isLoadingMoreRef.current ||
+          !hasNextPage ||
+          isFetching
+        ) {
+          return;
+        }
 
-      isLoadingMoreRef.current = true;
+        isLoadingMoreRef.current = true;
 
-      try {
-        await fetchNextPage({
-          cancelRefetch: false,
-        });
-      } catch (error) {
-        console.error("Failed to load more videos:", error);
-      } finally {
-        isLoadingMoreRef.current = false;
-      }
-    },
-    {
-      root: null,
-      rootMargin: "300px",
-      threshold: 0,
-    },
-  );
+        try {
+          await fetchNextPage({
+            cancelRefetch: false,
+          });
+        } catch (error) {
+          console.error("Failed to load more videos:", error);
+        } finally {
+          isLoadingMoreRef.current = false;
+        }
+      },
+      {
+        root: null,
+        rootMargin: "300px",
+        threshold: 0,
+      },
+    );
 
-  observer.observe(sentinel);
+    observer.observe(sentinel);
 
-  return () => {
-    observer.disconnect();
-  };
-}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
   // --------------------------------------------------
   // Authentication loading
   // --------------------------------------------------
@@ -609,7 +613,9 @@ useEffect(() => {
   if (isAuthLoading) {
     return <PageSkeleton />;
   }
-
+  if (isPublicProfile && publicUserId) {
+    return <PublicProfileView userId={publicUserId} />;
+  }
   // --------------------------------------------------
   // Guest profile
   // --------------------------------------------------
@@ -780,6 +786,8 @@ useEffect(() => {
 
           {isVideosSuccess && videos.length > 0 && (
             <>
+            <div className="profile-library-scroll">
+
               <div className="my-videos-list">
                 {videos.map((video) => (
                   <article className="my-video-row" key={video.video_id}>
@@ -913,7 +921,7 @@ useEffect(() => {
                   </article>
                 ))}
               </div>
-
+                </div>
               {/* Infinite scroll sentinel */}
 
               {hasNextPage && (
@@ -1074,6 +1082,161 @@ useEffect(() => {
           </Button>
         </DialogActions>
       </Dialog>
+    </section>
+  );
+}
+function PublicProfileView({ userId }: { userId: string }) {
+  const navigate = useNavigate();
+
+  const profileQuery = useQuery({
+    queryKey: ["public-profile", userId],
+    queryFn: () => getPublicProfile(userId),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const videosQuery = useQuery({
+    queryKey: ["public-profile-videos", userId],
+    queryFn: () => getPublicProfileVideos(userId, 50, 0),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  if (profileQuery.isLoading) {
+    return <PageSkeleton />;
+  }
+
+  if (profileQuery.isError || !profileQuery.data) {
+    return (
+      <section className="profile-page">
+        <p className="eyebrow">CREATOR</p>
+        <h1>Profile unavailable</h1>
+        <p className="profile-subtitle">This profile could not be found.</p>
+      </section>
+    );
+  }
+
+  const profile = profileQuery.data;
+  const videos = videosQuery.data?.items ?? [];
+
+  return (
+    <section className="profile-page is-public-profile">
+      <p className="eyebrow">CREATOR PROFILE</p>
+      <h1>{profile.display_name}</h1>
+
+      <div className="profile-card">
+        <div className="profile-avatar-editor">
+          <UserAvatar
+            user={null}
+            name={profile.display_name}
+            avatarUrl={profile.avatar_url}
+            size="large"
+          />
+
+          <div className="public-profile-actions">
+            <strong>{profile.display_name}</strong>
+
+            <Button
+              variant="contained"
+              startIcon={<MessageCircle size={16} />}
+              onClick={() =>
+                navigate(`/inbox?user=${encodeURIComponent(userId)}`)
+              }
+            >
+              Text
+            </Button>
+          </div>
+        </div>
+
+        <div className="public-profile-bio">
+          <span>About you</span>
+          <p>{profile.bio || "No introduction added yet."}</p>
+        </div>
+
+        <section className="my-videos-section">
+          <div className="my-videos-heading">
+            <div>
+              <p className="eyebrow">LIBRARY</p>
+              <h2>Published videos</h2>
+            </div>
+
+            <span>{videosQuery.data?.total ?? 0} videos</span>
+          </div>
+
+          {videosQuery.isLoading && (
+            <div className="my-videos-state">Loading published videos...</div>
+          )}
+
+          {videosQuery.isError && (
+            <div className="my-videos-state error">
+              Could not load published videos.
+            </div>
+          )}
+
+          {videosQuery.isSuccess && videos.length === 0 && (
+            <div className="my-videos-empty">
+              <FileVideo2 size={26} />
+              <strong>No published videos yet</strong>
+              <span>Published videos will appear here.</span>
+            </div>
+          )}
+
+          {videos.length > 0 && (
+            <div className="public-library-scroll">
+              <div className="profile-library-scroll">
+
+              <div className="my-videos-list">
+                {videos.map((video) => (
+                  <article className="my-video-row" key={video.video_id}>
+                    <button
+                      type="button"
+                      className="my-video-icon is-clickable"
+                      onClick={() => navigate(`/watch/${video.video_id}`)}
+                      aria-label={`Watch ${video.title}`}
+                    >
+                      {video.thumbnail_url ? (
+                        <img src={video.thumbnail_url} alt="" />
+                      ) : (
+                        <FileVideo2 size={21} />
+                      )}
+                    </button>
+
+                    <div className="my-video-details">
+                      <button
+                        type="button"
+                        className="my-video-title-button"
+                        onClick={() => navigate(`/watch/${video.video_id}`)}
+                      >
+                        {video.title}
+                      </button>
+
+                      <span>
+                        {video.description || "No description provided"}
+                      </span>
+
+                      <small>
+                        <CalendarDays size={12} />
+                        {new Intl.DateTimeFormat(undefined, {
+                          dateStyle: "medium",
+                        }).format(new Date(video.created_at))}
+                      </small>
+                    </div>
+
+                    <div className="my-video-meta">
+                      <span className="video-status status-ready">Ready</span>
+                      <span className="video-visibility">
+                        <Globe2 size={12} />
+                        Published
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
     </section>
   );
 }
