@@ -10,7 +10,6 @@ import {
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import {
-  Bell,
   Compass,
   House,
   Menu,
@@ -24,15 +23,12 @@ import {
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
 import { getDisplayName } from "../../auth/profile";
-
+import Notifications from "../Notifications/Notifications";
 import { APP_BRAND, APP_ROUTES } from "../../constants/app";
-
 import { useApiHealth } from "../../hooks/useApiHealth";
 import { useProfile } from "../../hooks/useProfile";
-
 import PageSkeleton from "../PageSkeleton/PageSkeleton";
 import UserAvatar from "../UserAvatar/UserAvatar";
-
 import "./AppShell.css";
 
 const links: {
@@ -318,14 +314,7 @@ export default function AppShell() {
               <kbd>⌘ K</kbd>
             </form>
             {/* Notifications */}
-            <button
-              type="button"
-              className="icon-button notification-button"
-              aria-label="Notifications"
-            >
-              <Bell size={19} />
-              <i />
-            </button>
+            <Notifications />
 
             {/* Profile */}
             <button

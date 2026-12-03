@@ -323,17 +323,6 @@
   display: grid;
 }
 
-.notification-button i {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  top: 5px;
-  right: 5px;
-  border-radius: 50%;
-  background: var(--lime);
-  border: 1px solid var(--bg);
-}
-
 /* Page */
 
 .page-content {
