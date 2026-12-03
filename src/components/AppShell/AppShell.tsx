@@ -6,9 +6,9 @@ import {
   type FormEvent,
   type MouseEvent,
 } from "react";
-
+import { useConversations } from "../../hooks/useChat";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-
+import ChatToast from "../Notifications/ChatToast";
 import {
   Compass,
   House,
@@ -54,7 +54,17 @@ export default function AppShell() {
 
   const { user } = useAuth();
   const { requestAuth } = useAuthDialog();
+  const conversationsQuery = useConversations(Boolean(user));
 
+  const unreadMessages =
+    conversationsQuery.data?.unread_total ??
+    conversationsQuery.data?.items.reduce(
+      (total, conversation) => total + conversation.unread_count,
+      0,
+    ) ??
+    0;
+
+  const inboxBadge = unreadMessages > 99 ? "99+" : String(unreadMessages);
   const apiHealth = useApiHealth();
   const apiIsHealthy = apiHealth.data?.status === "healthy";
 
@@ -190,6 +200,7 @@ export default function AppShell() {
 
   return (
     <div className="app-frame">
+      <ChatToast />
       {/* Desktop Sidebar */}
       <aside className="sidebar">
         <NavLink
@@ -229,10 +240,14 @@ export default function AppShell() {
                 }
               >
                 <Icon size={19} strokeWidth={1.8} />
-
                 <span>{label}</span>
-
-                {badge && <span className="nav-badge">{badge}</span>}
+                {label === "Inbox" && unreadMessages > 0 ? (
+                  <span className="nav-badge nav-badge-unread">
+                    {inboxBadge}
+                  </span>
+                ) : (
+                  badge && <span className="nav-badge">{badge}</span>
+                )}{" "}
               </NavLink>
             ),
           )}
@@ -560,7 +575,12 @@ export default function AppShell() {
                 }
               >
                 <Icon size={20} />
+
                 <span>{label}</span>
+
+                {label === "Inbox" && unreadMessages > 0 && (
+                  <span className="mobile-nav-badge">{inboxBadge}</span>
+                )}
               </NavLink>
             ),
           )}

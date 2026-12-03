@@ -1,0 +1,110 @@
+.chat-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 25px;
+  z-index: 1000;
+  width: min(360px, calc(100vw - 30px));
+  padding: 11px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid #3c4932;
+  border-radius: 13px;
+  background: rgba(22, 27, 23, .97);
+  box-shadow: 0 15px 45px rgba(0, 0, 0, .4);
+  backdrop-filter: blur(15px);
+  animation: chat-toast-in .2s ease-out;
+}
+
+.chat-toast-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-toast-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #29351f;
+  color: var(--lime);
+}
+
+.chat-toast-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-toast-content {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.chat-toast-content strong {
+  color: #f0f4e9;
+  font-size: 12px;
+}
+
+.chat-toast-content span {
+  overflow: hidden;
+  color: #b2bbb0;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-toast-content small {
+  color: var(--lime);
+  font-size: 9px;
+}
+
+.chat-toast-close {
+  width: 25px;
+  height: 25px;
+  flex: 0 0 25px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #929b91;
+  cursor: pointer;
+}
+
+.chat-toast-close:hover {
+  background: #303a30;
+  color: white;
+}
+
+@keyframes chat-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 760px) {
+  .chat-toast {
+    right: 12px;
+    bottom: 78px;
+  }
+}

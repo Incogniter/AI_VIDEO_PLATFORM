@@ -452,7 +452,32 @@
 .icon-button:hover {
   color: white;
 }
+.nav-badge-unread {
+  background: var(--lime);
+  color: #171b13;
+  font-weight: 800;
+}
 
+.mobile-nav-item {
+  position: relative;
+}
+
+.mobile-nav-badge {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 9px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  background: var(--lime);
+  color: #171b13;
+  font-size: 9px;
+  font-weight: 850;
+  line-height: 1;
+}
 .notification-button {
   display: grid;
 }

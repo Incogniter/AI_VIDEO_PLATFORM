@@ -3,11 +3,27 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { supabase } from "../auth/supabase";
 import { watchKeys } from "./useWatch";
+import { chatKeys } from "./useChat";
+import { markConversationRead } from "../api/chat";
 
 const WS_URL = import.meta.env.VITE_REALTIME_WS_URL?.trim();
 
 const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1_000;
+
+type RealtimeEvent = {
+  type?: string;
+  payload?: {
+    recipient_id?: string;
+    conversation_id?: string;
+    message_id?: string;
+    sender_id?: string;
+    sender_display_name?: string;
+    sender_avatar_url?: string | null;
+    content?: string;
+    reader_id?: string;
+  };
+};
 
 export function useNotificationRealtime(userId: string | undefined) {
   const queryClient = useQueryClient();
@@ -31,6 +47,67 @@ export function useNotificationRealtime(userId: string | undefined) {
       });
     };
 
+    const refreshChat = () => {
+      if (disposed) return;
+
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.conversations(),
+      });
+
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.all,
+      });
+    };
+
+    function getActiveConversationId() {
+      if (window.location.pathname !== "/inbox") {
+        return null;
+      }
+
+      return new URLSearchParams(window.location.search).get("conversation");
+    }
+
+    function showChatToast(payload: NonNullable<RealtimeEvent["payload"]>) {
+      window.dispatchEvent(
+        new CustomEvent("synapse:chat-toast", {
+          detail: {
+            conversationId: payload.conversation_id,
+            senderId: payload.sender_id,
+            senderName: payload.sender_display_name || "New message",
+            senderAvatar: payload.sender_avatar_url || null,
+            content: payload.content || "Sent you a message.",
+          },
+        }),
+      );
+    }
+
+    async function handleChatMessage(
+      payload: NonNullable<RealtimeEvent["payload"]>,
+    ) {
+      refreshChat();
+
+      if (!payload.conversation_id) return;
+
+      const activeConversationId = getActiveConversationId();
+
+      if (activeConversationId === payload.conversation_id) {
+        try {
+          await markConversationRead(payload.conversation_id);
+
+          refreshChat();
+        } catch (error) {
+          console.error(
+            "[Chat] Could not mark active conversation as read:",
+            error,
+          );
+        }
+
+        return;
+      }
+
+      showChatToast(payload);
+    }
+
     function scheduleReconnect() {
       if (disposed || reconnectTimer !== null) return;
 
@@ -39,7 +116,6 @@ export function useNotificationRealtime(userId: string | undefined) {
         MAX_RECONNECT_DELAY,
       );
 
-      // Add jitter to avoid synchronized reconnect attempts.
       const delay = Math.round(exponentialDelay * (0.8 + Math.random() * 0.4));
 
       reconnectAttempts += 1;
@@ -88,12 +164,7 @@ export function useNotificationRealtime(userId: string | undefined) {
         };
 
         currentSocket.onmessage = (message) => {
-          let event: {
-            type?: string;
-            payload?: {
-              recipient_id?: string;
-            };
-          };
+          let event: RealtimeEvent;
 
           try {
             event = JSON.parse(message.data);
@@ -104,8 +175,9 @@ export function useNotificationRealtime(userId: string | undefined) {
           if (event.type === "connection.ready") {
             reconnectAttempts = 0;
 
-            // Recover events missed while disconnected.
             refreshNotifications();
+            refreshChat();
+
             return;
           }
 
@@ -118,6 +190,26 @@ export function useNotificationRealtime(userId: string | undefined) {
             if (!recipientId || recipientId === userId) {
               refreshNotifications();
             }
+
+            return;
+          }
+
+          if (event.type === "chat.message.created") {
+            const payload = event.payload;
+
+            if (payload?.recipient_id && payload.recipient_id !== userId) {
+              return;
+            }
+
+            if (payload) {
+              void handleChatMessage(payload);
+            }
+
+            return;
+          }
+
+          if (event.type === "chat.message.read") {
+            refreshChat();
           }
         };
 
@@ -133,7 +225,7 @@ export function useNotificationRealtime(userId: string | undefined) {
           scheduleReconnect();
         };
       } catch (error) {
-        console.error("[Notifications] WebSocket connection failed:", error);
+        console.error("[Realtime] WebSocket connection failed:", error);
 
         scheduleReconnect();
       } finally {
@@ -144,8 +236,8 @@ export function useNotificationRealtime(userId: string | undefined) {
     function handleBrowserRecovery() {
       if (document.visibilityState === "hidden") return;
 
-      // This is event-driven recovery, not polling.
       refreshNotifications();
+      refreshChat();
 
       if (!socket || socket.readyState === WebSocket.CLOSED) {
         void connect();
@@ -160,6 +252,7 @@ export function useNotificationRealtime(userId: string | undefined) {
 
     window.addEventListener("online", handleBrowserRecovery);
     window.addEventListener("focus", handleBrowserRecovery);
+
     document.addEventListener("visibilitychange", handleBrowserRecovery);
 
     void connect();

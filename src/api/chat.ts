@@ -23,6 +23,7 @@ export type Conversation = {
 export type ConversationListResponse = {
   items: Conversation[];
   total: number;
+  unread_total: number;
   limit: number;
   offset: number;
 };
@@ -48,22 +49,16 @@ export type CreateConversationResponse = {
   created: boolean;
 };
 
-export type SendMessageResponse = {
-  message_id: string;
+export type SendMessageResponse = ChatMessage & {
   conversation_id: string;
-  sender_id: string;
-  content: string;
-  created_at: string;
+  recipient_id: string;
 };
 
 // =====================================================
 // API
 // =====================================================
 
-export async function getConversations(
-  limit = 50,
-  offset = 0,
-) {
+export async function getConversations(limit = 50, offset = 0) {
   const { data } = await apiClient.get<ConversationListResponse>(
     "/chat/conversations",
     {
@@ -75,13 +70,12 @@ export async function getConversations(
 }
 
 export async function createConversation(recipientId: string) {
-  const { data } =
-    await apiClient.post<CreateConversationResponse>(
-      "/chat/conversations",
-      {
-        recipient_id: recipientId,
-      },
-    );
+  const { data } = await apiClient.post<CreateConversationResponse>(
+    "/chat/conversations",
+    {
+      recipient_id: recipientId,
+    },
+  );
 
   return data;
 }
@@ -92,9 +86,7 @@ export async function getMessages(
   before?: string,
 ) {
   const { data } = await apiClient.get<MessagesResponse>(
-    `/chat/conversations/${encodeURIComponent(
-      conversationId,
-    )}/messages`,
+    `/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       params: {
         limit,
@@ -106,14 +98,9 @@ export async function getMessages(
   return data;
 }
 
-export async function sendMessage(
-  conversationId: string,
-  content: string,
-) {
+export async function sendMessage(conversationId: string, content: string) {
   const { data } = await apiClient.post<SendMessageResponse>(
-    `/chat/conversations/${encodeURIComponent(
-      conversationId,
-    )}/messages`,
+    `/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       content,
     },
@@ -122,13 +109,9 @@ export async function sendMessage(
   return data;
 }
 
-export async function markConversationRead(
-  conversationId: string,
-) {
+export async function markConversationRead(conversationId: string) {
   const { data } = await apiClient.post(
-    `/chat/conversations/${encodeURIComponent(
-      conversationId,
-    )}/read`,
+    `/chat/conversations/${encodeURIComponent(conversationId)}/read`,
   );
 
   return data;
