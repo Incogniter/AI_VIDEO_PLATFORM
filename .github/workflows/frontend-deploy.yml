@@ -56,6 +56,7 @@ jobs:
             VITE_SUPABASE_URL=${{ secrets.VITE_SUPABASE_URL }}
             VITE_SUPABASE_PUBLISHABLE_KEY=${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
             VITE_SUPABASE_STORAGE_URL=${{ secrets.VITE_SUPABASE_STORAGE_URL }}
+            VITE_REALTIME_WS_URL=${{ secrets.VITE_REALTIME_WS_URL }}
 
       - name: Trigger Render deployment
         env:
