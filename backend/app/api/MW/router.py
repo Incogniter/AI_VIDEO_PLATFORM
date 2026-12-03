@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-
+from app.api.MW.profiles.router import router as profiles_router
 from app.api.MW.watch.router import router as watch_router
 from app.api.MW.auth.router import router as auth_router
 from app.api.MW.health.router import router as health_router
@@ -15,3 +15,4 @@ router.include_router(health_router)
 router.include_router(videos_router)
 router.include_router(watch_router)
 router.include_router(realtime_router)
+router.include_router(profiles_router)
