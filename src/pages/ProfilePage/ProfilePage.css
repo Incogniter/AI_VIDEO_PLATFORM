@@ -26,6 +26,56 @@
   font-size: 12px;
   line-height: 1.6;
 }
+/* Clickable video thumbnail */
+.my-video-icon.is-clickable {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.my-video-icon.is-clickable:hover {
+  transform: scale(1.04);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.my-video-icon:disabled {
+  cursor: default;
+}
+
+/* Video title navigation */
+.my-video-title-button {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.my-video-title-button:hover:not(:disabled) {
+  color: #829bff;
+}
+
+.my-video-title-button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.my-video-title-button:focus-visible,
+.my-video-icon.is-clickable:focus-visible {
+  outline: 2px solid #829bff;
+  outline-offset: 3px;
+}
 
 /* =========================================
    PROFILE CARD
