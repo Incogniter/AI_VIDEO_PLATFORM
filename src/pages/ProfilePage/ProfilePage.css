@@ -16,7 +16,9 @@
 
 .profile-page h1 {
   margin: 0;
-  font: 700 26px Manrope, sans-serif;
+  font:
+    700 26px Manrope,
+    sans-serif;
   letter-spacing: -0.8px;
 }
 
@@ -405,7 +407,9 @@
 
 .my-videos-heading h2 {
   margin: 0;
-  font: 700 19px Manrope, sans-serif;
+  font:
+    700 19px Manrope,
+    sans-serif;
 }
 
 .my-videos-heading > span {
@@ -423,8 +427,8 @@
 
 .profile-library-scroll {
   width: 100%;
-  height: min(19vh, 300px);
-  min-height: 150px;
+  min-height: 20vh;
+  max-height: 35vh;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -800,8 +804,8 @@
   }
 
   .profile-library-scroll {
-    height: 50vh;
-    min-height: 200px;
+    min-height: 30vh;
+    max-height: 40vh;
   }
 
   .my-video-row {
