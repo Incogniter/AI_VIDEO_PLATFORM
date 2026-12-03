@@ -5,6 +5,8 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 
+import { ApiError } from "../api/client";
+
 import {
   createComment,
   deleteComment,
@@ -34,6 +36,39 @@ import {
   type WatchComment,
 } from "../api/watch";
 
+// ============================================================
+// RETRY CONFIGURATION
+// ============================================================
+
+// Every mutation gets:
+// - Initial request
+// - One retry after a transient failure
+// - Rollback only after both attempts fail
+//
+// Do not retry client-side errors such as 400, 401, 403, 404, 422.
+
+function retryTransientRequest(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false;
+
+  // Retry network errors and errors without an HTTP status.
+  if (!(error instanceof ApiError)) return false;
+
+  const status = error.status;
+
+  return (
+    status === undefined || status === 408 || status === 429 || status >= 500
+  );
+}
+
+const transientRetryConfig = {
+  retry: retryTransientRequest,
+  retryDelay: 1000,
+} as const;
+
+// ============================================================
+// QUERY KEYS
+// ============================================================
+
 export const watchKeys = {
   all: ["watch"] as const,
 
@@ -49,11 +84,14 @@ export const watchKeys = {
 
   replies: (id: string) => ["watch", "replies", id] as const,
 
-  commentReactions: (id: string) =>
-    ["watch", "comment-reactions", id] as const,
+  commentReactions: (id: string) => ["watch", "comment-reactions", id] as const,
 
   notifications: ["watch", "notifications"] as const,
 };
+
+// ============================================================
+// SHARED HELPERS
+// ============================================================
 
 type Snapshot = {
   key: QueryKey;
@@ -118,6 +156,14 @@ function updateCommentList(
   };
 }
 
+function createTemporaryId(): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return `temporary-${crypto.randomUUID()}`;
+  }
+
+  return `temporary-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 // ============================================================
 // RESUME PLAYBACK
 // ============================================================
@@ -136,6 +182,8 @@ export function useSaveWatchProgress(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (payload: {
       position_seconds: number;
       duration_seconds: number | null;
@@ -159,11 +207,13 @@ export function useSaveWatchProgress(videoId: string) {
     },
 
     onError: (_error, _payload, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(
-          watchKeys.progress(videoId),
-          context.previous,
-        );
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(watchKeys.progress(videoId), context.previous);
+      } else {
+        queryClient.removeQueries({
+          queryKey: watchKeys.progress(videoId),
+          exact: true,
+        });
       }
     },
 
@@ -190,6 +240,8 @@ export function useSetVideoReaction(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (reaction: "like" | "dislike") =>
       setVideoReaction(videoId, reaction),
 
@@ -198,21 +250,21 @@ export function useSetVideoReaction(videoId: string) {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous =
-        queryClient.getQueryData<VideoReactionSummary>(key);
+      const previous = queryClient.getQueryData<VideoReactionSummary>(key);
 
       queryClient.setQueryData<VideoReactionSummary>(
         key,
-        (current) => updateReactionSummary(current, reaction) as
-          | VideoReactionSummary
-          | undefined,
+        (current) =>
+          updateReactionSummary(current, reaction) as
+            | VideoReactionSummary
+            | undefined,
       );
 
       return { previous };
     },
 
     onError: (_error, _reaction, context) => {
-      if (context?.previous) {
+      if (context?.previous !== undefined) {
         queryClient.setQueryData(
           watchKeys.reactions(videoId),
           context.previous,
@@ -222,6 +274,7 @@ export function useSetVideoReaction(videoId: string) {
 
     onSuccess: (data) => {
       queryClient.setQueryData(watchKeys.reactions(videoId), data);
+
       void queryClient.invalidateQueries({
         queryKey: watchKeys.notifications,
       });
@@ -233,6 +286,8 @@ export function useRemoveVideoReaction(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: () => removeVideoReaction(videoId),
 
     onMutate: async () => {
@@ -240,21 +295,21 @@ export function useRemoveVideoReaction(videoId: string) {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous =
-        queryClient.getQueryData<VideoReactionSummary>(key);
+      const previous = queryClient.getQueryData<VideoReactionSummary>(key);
 
       queryClient.setQueryData<VideoReactionSummary>(
         key,
-        (current) => updateReactionSummary(current, null) as
-          | VideoReactionSummary
-          | undefined,
+        (current) =>
+          updateReactionSummary(current, null) as
+            | VideoReactionSummary
+            | undefined,
       );
 
       return { previous };
     },
 
     onError: (_error, _variables, context) => {
-      if (context?.previous) {
+      if (context?.previous !== undefined) {
         queryClient.setQueryData(
           watchKeys.reactions(videoId),
           context.previous,
@@ -285,6 +340,8 @@ export function useToggleSubscription(creatorId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (subscribed: boolean) =>
       subscribed
         ? unsubscribeFromCreator(creatorId)
@@ -295,8 +352,7 @@ export function useToggleSubscription(creatorId: string) {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous =
-        queryClient.getQueryData<SubscriptionSummary>(key);
+      const previous = queryClient.getQueryData<SubscriptionSummary>(key);
 
       queryClient.setQueryData<SubscriptionSummary>(key, (current) => {
         if (!current || current.is_subscribed === !subscribed) {
@@ -317,7 +373,7 @@ export function useToggleSubscription(creatorId: string) {
     },
 
     onError: (_error, _subscribed, context) => {
-      if (context?.previous) {
+      if (context?.previous !== undefined) {
         queryClient.setQueryData(
           watchKeys.subscription(creatorId),
           context.previous,
@@ -357,14 +413,18 @@ export function useCommentReplies(commentId: string) {
   });
 }
 
+// ============================================================
+// CREATE COMMENT / REPLY
+// ============================================================
+
 export function useCreateComment(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (variables: {
-      content: string;
-      parentId?: string | null;
-    }) => createComment(videoId, variables.content, variables.parentId),
+    ...transientRetryConfig,
+
+    mutationFn: (variables: { content: string; parentId?: string | null }) =>
+      createComment(videoId, variables.content, variables.parentId),
 
     onMutate: async (variables) => {
       const commentsKey = watchKeys.comments(videoId);
@@ -387,7 +447,7 @@ export function useCreateComment(videoId: string) {
           )
         : undefined;
 
-      const temporaryId = `temporary-${crypto.randomUUID()}`;
+      const temporaryId = createTemporaryId();
 
       const optimisticComment: WatchComment = {
         id: temporaryId,
@@ -404,58 +464,33 @@ export function useCreateComment(videoId: string) {
       if (parentId) {
         queryClient.setQueryData<PaginatedComments>(
           watchKeys.replies(parentId),
-          (current) => {
-            if (!current) {
-              return {
-                items: [optimisticComment],
-                total: 1,
-                limit: 50,
-                offset: 0,
-              };
-            }
-
-            return {
-              ...current,
-              items: [optimisticComment, ...current.items],
-              total: current.total + 1,
-            };
-          },
+          (current) => ({
+            items: [optimisticComment, ...(current?.items ?? [])],
+            total: (current?.total ?? 0) + 1,
+            limit: current?.limit ?? 50,
+            offset: current?.offset ?? 0,
+          }),
         );
 
-        queryClient.setQueryData<PaginatedComments>(
-          commentsKey,
-          (current) =>
-            updateCommentList(current, (items) =>
-              items.map((item) =>
-                item.id === parentId
-                  ? {
-                      ...item,
-                      reply_count: (item.reply_count ?? 0) + 1,
-                    }
-                  : item,
-              ),
+        queryClient.setQueryData<PaginatedComments>(commentsKey, (current) =>
+          updateCommentList(current, (items) =>
+            items.map((item) =>
+              item.id === parentId
+                ? {
+                    ...item,
+                    reply_count: (item.reply_count ?? 0) + 1,
+                  }
+                : item,
             ),
+          ),
         );
       } else {
-        queryClient.setQueryData<PaginatedComments>(
-          commentsKey,
-          (current) => {
-            if (!current) {
-              return {
-                items: [optimisticComment],
-                total: 1,
-                limit: 50,
-                offset: 0,
-              };
-            }
-
-            return {
-              ...current,
-              items: [optimisticComment, ...current.items],
-              total: current.total + 1,
-            };
-          },
-        );
+        queryClient.setQueryData<PaginatedComments>(commentsKey, (current) => ({
+          items: [optimisticComment, ...(current?.items ?? [])],
+          total: (current?.total ?? 0) + 1,
+          limit: current?.limit ?? 50,
+          offset: current?.offset ?? 0,
+        }));
       }
 
       return {
@@ -469,14 +504,14 @@ export function useCreateComment(videoId: string) {
     onError: (_error, _variables, context) => {
       if (!context) return;
 
-      if (context.previousComments) {
+      if (context.previousComments !== undefined) {
         queryClient.setQueryData(
           watchKeys.comments(videoId),
           context.previousComments,
         );
       }
 
-      if (context.parentId && context.previousReplies) {
+      if (context.parentId && context.previousReplies !== undefined) {
         queryClient.setQueryData(
           watchKeys.replies(context.parentId),
           context.previousReplies,
@@ -496,9 +531,7 @@ export function useCreateComment(videoId: string) {
             return {
               ...current,
               items: current.items.map((item) =>
-                item.id === context?.temporaryId
-                  ? createdComment
-                  : item,
+                item.id === context?.temporaryId ? createdComment : item,
               ),
             };
           },
@@ -512,9 +545,7 @@ export function useCreateComment(videoId: string) {
             return {
               ...current,
               items: current.items.map((item) =>
-                item.id === context?.temporaryId
-                  ? createdComment
-                  : item,
+                item.id === context?.temporaryId ? createdComment : item,
               ),
             };
           },
@@ -538,10 +569,16 @@ export function useCreateComment(videoId: string) {
   });
 }
 
+// ============================================================
+// DELETE COMMENT / REPLY
+// ============================================================
+
 export function useDeleteComment(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (commentId: string) => deleteComment(commentId),
 
     onMutate: async (commentId) => {
@@ -558,12 +595,19 @@ export function useDeleteComment(videoId: string) {
 
       let deletedParentId: string | null = null;
 
-      const allCaches = queryClient.getQueriesData<PaginatedComments>({
-        queryKey: ["watch"],
+      // Find the deleted comment/reply in the relevant comment caches.
+      const commentCaches = queryClient.getQueriesData<PaginatedComments>({
+        queryKey: commentsKey,
       });
 
-      allCaches.forEach(([key, current]) => {
-        if (!current?.items) return;
+      const replyCaches = queryClient.getQueriesData<PaginatedComments>({
+        queryKey: repliesPrefix,
+      });
+
+      const allCommentCaches = [...commentCaches, ...replyCaches];
+
+      for (const [key, current] of allCommentCaches) {
+        if (!current?.items) continue;
 
         const deleted = current.items.find(
           (comment) => comment.id === commentId,
@@ -571,7 +615,6 @@ export function useDeleteComment(videoId: string) {
 
         if (deleted) {
           deletedParentId = deleted.parent_id;
-
           queryClient.setQueryData<PaginatedComments>(
             key,
             updateCommentList(current, (items) =>
@@ -579,33 +622,23 @@ export function useDeleteComment(videoId: string) {
             ),
           );
         }
+      }
 
-        if (current.items.some((item) => item.id === commentId)) {
-          return;
-        }
-
-        // A deleted reply should also reduce its parent's reply count.
-        if (deletedParentId) {
-          queryClient.setQueryData<PaginatedComments>(
-            key,
-            updateCommentList(
-              queryClient.getQueryData<PaginatedComments>(key),
-              (items) =>
-                items.map((item) =>
-                  item.id === deletedParentId
-                    ? {
-                        ...item,
-                        reply_count: Math.max(
-                          0,
-                          (item.reply_count ?? 0) - 1,
-                        ),
-                      }
-                    : item,
-                ),
-            ) ?? current,
-          );
-        }
-      });
+      // Decrement the parent reply count when deleting a reply.
+      if (deletedParentId) {
+        queryClient.setQueryData<PaginatedComments>(commentsKey, (current) =>
+          updateCommentList(current, (items) =>
+            items.map((item) =>
+              item.id === deletedParentId
+                ? {
+                    ...item,
+                    reply_count: Math.max(0, (item.reply_count ?? 0) - 1),
+                  }
+                : item,
+            ),
+          ),
+        );
+      }
 
       return { snapshots };
     },
@@ -645,6 +678,8 @@ export function useSetCommentReaction(commentId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (reaction: "like" | "dislike") =>
       setCommentReaction(commentId, reaction),
 
@@ -653,21 +688,21 @@ export function useSetCommentReaction(commentId: string) {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous =
-        queryClient.getQueryData<CommentReactionSummary>(key);
+      const previous = queryClient.getQueryData<CommentReactionSummary>(key);
 
       queryClient.setQueryData<CommentReactionSummary>(
         key,
-        (current) => updateReactionSummary(current, reaction) as
-          | CommentReactionSummary
-          | undefined,
+        (current) =>
+          updateReactionSummary(current, reaction) as
+            | CommentReactionSummary
+            | undefined,
       );
 
       return { previous };
     },
 
     onError: (_error, _reaction, context) => {
-      if (context?.previous) {
+      if (context?.previous !== undefined) {
         queryClient.setQueryData(
           watchKeys.commentReactions(commentId),
           context.previous,
@@ -676,10 +711,7 @@ export function useSetCommentReaction(commentId: string) {
     },
 
     onSuccess: (data) => {
-      queryClient.setQueryData(
-        watchKeys.commentReactions(commentId),
-        data,
-      );
+      queryClient.setQueryData(watchKeys.commentReactions(commentId), data);
     },
   });
 }
@@ -688,6 +720,8 @@ export function useRemoveCommentReaction(commentId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: () => removeCommentReaction(commentId),
 
     onMutate: async () => {
@@ -695,21 +729,21 @@ export function useRemoveCommentReaction(commentId: string) {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous =
-        queryClient.getQueryData<CommentReactionSummary>(key);
+      const previous = queryClient.getQueryData<CommentReactionSummary>(key);
 
       queryClient.setQueryData<CommentReactionSummary>(
         key,
-        (current) => updateReactionSummary(current, null) as
-          | CommentReactionSummary
-          | undefined,
+        (current) =>
+          updateReactionSummary(current, null) as
+            | CommentReactionSummary
+            | undefined,
       );
 
       return { previous };
     },
 
     onError: (_error, _variables, context) => {
-      if (context?.previous) {
+      if (context?.previous !== undefined) {
         queryClient.setQueryData(
           watchKeys.commentReactions(commentId),
           context.previous,
@@ -718,10 +752,7 @@ export function useRemoveCommentReaction(commentId: string) {
     },
 
     onSuccess: (data) => {
-      queryClient.setQueryData(
-        watchKeys.commentReactions(commentId),
-        data,
-      );
+      queryClient.setQueryData(watchKeys.commentReactions(commentId), data);
     },
   });
 }
@@ -740,10 +771,24 @@ export function useNotifications(enabled = true) {
   });
 }
 
+type NotificationCache = {
+  items: Array<{
+    id: string;
+    is_read: boolean;
+    read_at?: string | null;
+  }>;
+  unread_count: number;
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export function useMarkNotificationRead() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (notificationId: string) =>
       markNotificationRead(notificationId),
 
@@ -752,20 +797,12 @@ export function useMarkNotificationRead() {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous = queryClient.getQueryData(key);
+      const previous = queryClient.getQueryData<NotificationCache>(key);
 
-      queryClient.setQueryData<{
-        items: Array<{ id: string; is_read: boolean; read_at?: string | null }>;
-        unread_count: number;
-        total: number;
-        limit: number;
-        offset: number;
-      }>(key, (current) => {
+      queryClient.setQueryData<NotificationCache>(key, (current) => {
         if (!current) return current;
 
-        const target = current.items.find(
-          (item) => item.id === notificationId,
-        );
+        const target = current.items.find((item) => item.id === notificationId);
 
         if (!target || target.is_read) return current;
 
@@ -788,11 +825,8 @@ export function useMarkNotificationRead() {
     },
 
     onError: (_error, _id, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(
-          watchKeys.notifications,
-          context.previous,
-        );
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(watchKeys.notifications, context.previous);
       }
     },
 
@@ -808,6 +842,8 @@ export function useMarkAllNotificationsRead() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: markAllNotificationsRead,
 
     onMutate: async () => {
@@ -815,15 +851,9 @@ export function useMarkAllNotificationsRead() {
 
       await queryClient.cancelQueries({ queryKey: key });
 
-      const previous = queryClient.getQueryData(key);
+      const previous = queryClient.getQueryData<NotificationCache>(key);
 
-      queryClient.setQueryData<{
-        items: Array<{ is_read: boolean; read_at?: string | null }>;
-        unread_count: number;
-        total: number;
-        limit: number;
-        offset: number;
-      }>(key, (current) => {
+      queryClient.setQueryData<NotificationCache>(key, (current) => {
         if (!current) return current;
 
         const readAt = new Date().toISOString();
@@ -843,11 +873,8 @@ export function useMarkAllNotificationsRead() {
     },
 
     onError: (_error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(
-          watchKeys.notifications,
-          context.previous,
-        );
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(watchKeys.notifications, context.previous);
       }
     },
 
@@ -867,6 +894,8 @@ export function useUpdateVideoMetadata(videoId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...transientRetryConfig,
+
     mutationFn: (payload: { title: string; description: string }) =>
       updateVideoMetadata(videoId, payload),
 
@@ -877,27 +906,22 @@ export function useUpdateVideoMetadata(videoId: string) {
 
       const previous = queryClient.getQueryData(videoKey);
 
-      queryClient.setQueryData<Record<string, unknown>>(
-        videoKey,
-        (current) =>
-          current
-            ? {
-                ...current,
-                title: payload.title,
-                description: payload.description,
-              }
-            : current,
+      queryClient.setQueryData<Record<string, unknown>>(videoKey, (current) =>
+        current
+          ? {
+              ...current,
+              title: payload.title,
+              description: payload.description,
+            }
+          : current,
       );
 
       return { previous };
     },
 
     onError: (_error, _payload, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(
-          watchKeys.video(videoId),
-          context.previous,
-        );
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(watchKeys.video(videoId), context.previous);
       }
     },
 
