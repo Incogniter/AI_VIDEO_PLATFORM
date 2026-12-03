@@ -16,6 +16,7 @@ export type VideoSummary = {
   creator_id?: string | null;
   creator_display_name?: string | null;
   creator_avatar_url?: string | null;
+  creator_bio?: string | null;
 
   title: string;
   description: string;

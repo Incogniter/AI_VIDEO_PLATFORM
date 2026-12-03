@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, FileVideo, MoreHorizontal } from "lucide-react";
-
 import { useAuth } from "../../auth/AuthProvider";
-
+import { useWatchRealtime } from "../../hooks/useWatchRealtime";
 import WatchMetadataEditor from "../../components/WatchMetadataEditor/WatchMetadataEditor";
 import VideoPlayer from "../../components/VideoPlayer/VideoPlayer";
 import CreatorInfo from "../../components/CreatorInfo/CreatorInfo";
@@ -24,7 +23,11 @@ export default function WatchPage() {
 
   // Current video
   const { data: video, isLoading, isError } = useVideo(videoId);
-
+  useWatchRealtime({
+    videoId: video?.video_id ?? "",
+    creatorId: video?.creator_id,
+    enabled: Boolean(video?.video_id),
+  });
   // Related videos
   const videosQuery = useVideos("");
 
@@ -152,8 +155,9 @@ export default function WatchPage() {
           <div className="watch-creator-actions">
             <CreatorInfo
               creatorId={video.creator_id ?? ""}
-              displayName={video.creator_display_name || "Community creator"}
+              displayName={video.creator_display_name || "Creator"}
               avatarUrl={video.creator_avatar_url}
+              bio={video.creator_bio}
             />
 
             <VideoActions videoId={video.video_id} title={video.title} />

@@ -46,6 +46,14 @@
     border-color 0.2s ease,
     color 0.2s ease;
 }
+.watch-creator-bio {
+  margin: 3px 0 0;
+  color: #a0a8a3;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  max-width: 520px;
+}
 
 .watch-subscribe-button:hover {
   opacity: 0.9;

@@ -1,5 +1,6 @@
 import { useAuth } from "../../auth/AuthProvider";
 import { useAuthDialog } from "../../auth/AuthDialogProvider";
+
 import UserAvatar from "../UserAvatar/UserAvatar";
 
 import {
@@ -13,12 +14,14 @@ type Props = {
   creatorId: string;
   displayName: string;
   avatarUrl?: string | null;
+  bio?: string | null;
 };
 
 export default function CreatorInfo({
   creatorId,
   displayName,
   avatarUrl,
+  bio,
 }: Props) {
   const { user } = useAuth();
   const { requestAuth } = useAuthDialog();
@@ -32,15 +35,20 @@ export default function CreatorInfo({
   const toggleSubscription = useToggleSubscription(creatorId);
 
   const isOwnChannel = user?.id === creatorId;
+
   const isSubscribed = subscription?.is_subscribed ?? false;
 
-  function handleSubscription() {
+  async function handleSubscription() {
     if (!user) {
       requestAuth();
       return;
     }
 
-    toggleSubscription.mutate(isSubscribed);
+    try {
+      await toggleSubscription.mutateAsync(isSubscribed);
+    } catch (error) {
+      console.error("Could not update subscription:", error);
+    }
   }
 
   return (
@@ -59,8 +67,12 @@ export default function CreatorInfo({
           <span>
             {subscription
               ? `${subscription.subscriber_count.toLocaleString()} subscribers`
-              : "Community creator"}
+              : isLoading
+                ? "Loading subscribers..."
+                : "Subscriber count unavailable"}
           </span>
+
+          {bio?.trim() && <p className="watch-creator-bio">{bio}</p>}
         </div>
       </div>
 
