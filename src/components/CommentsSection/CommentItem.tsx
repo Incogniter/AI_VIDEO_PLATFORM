@@ -1,10 +1,6 @@
 import { useState } from "react";
-import {
-  MessageCircle,
-  ThumbsDown,
-  ThumbsUp,
-  Trash2,
-} from "lucide-react";
+
+import { MessageCircle, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 
 import type { User } from "@supabase/supabase-js";
 
@@ -29,6 +25,7 @@ type Props = {
   videoId: string;
   user: User | null;
   onReply: (commentId: string, author: string) => void;
+  isReply?: boolean;
 };
 
 function formatCommentDate(value: string) {
@@ -50,6 +47,7 @@ export default function CommentItem({
   videoId,
   user,
   onReply,
+  isReply = false,
 }: Props) {
   const { requestAuth } = useAuthDialog();
 
@@ -59,6 +57,7 @@ export default function CommentItem({
     data: repliesData,
     refetch: loadReplies,
     isFetching: repliesLoading,
+    isError: repliesError,
   } = useCommentReplies(comment.id);
 
   const { data: reactions, isLoading: reactionsLoading } = useCommentReactions(
@@ -67,9 +66,10 @@ export default function CommentItem({
 
   const setReaction = useSetCommentReaction(comment.id);
   const removeReaction = useRemoveCommentReaction(comment.id);
+
   const deleteComment = useDeleteComment(videoId);
 
-  const author = comment.display_name || "Community member";
+  const author = comment.display_name || "Creator";
 
   const myReaction = reactions?.my_reaction ?? null;
 
@@ -102,11 +102,14 @@ export default function CommentItem({
   }
 
   async function toggleReplies() {
-    const next = !showReplies;
+    if (showReplies) {
+      setShowReplies(false);
+      return;
+    }
 
-    setShowReplies(next);
+    setShowReplies(true);
 
-    if (next && !repliesData) {
+    if (!repliesData) {
       await loadReplies();
     }
   }
@@ -124,7 +127,9 @@ export default function CommentItem({
   }
 
   return (
-    <article className="watch-comment">
+    <article
+      className={`watch-comment ${isReply ? "watch-comment-reply" : ""}`}
+    >
       <UserAvatar user={null} name={author} avatarUrl={comment.avatar_url} />
 
       <div className="watch-comment-main">
@@ -149,6 +154,7 @@ export default function CommentItem({
               removeReaction.isPending
             }
             aria-pressed={myReaction === "like"}
+            aria-label={`Like comment. ${likes} likes`}
           >
             <ThumbsUp
               size={13}
@@ -167,6 +173,7 @@ export default function CommentItem({
               removeReaction.isPending
             }
             aria-pressed={myReaction === "dislike"}
+            aria-label={`Dislike comment. ${dislikes} dislikes`}
           >
             <ThumbsDown
               size={13}
@@ -175,17 +182,21 @@ export default function CommentItem({
             {dislikes}
           </button>
 
-          <button type="button" onClick={() => onReply(comment.id, author)}>
-            <MessageCircle size={13} />
-            Reply
-          </button>
+          {!isReply && (
+            <>
+              <button type="button" onClick={() => onReply(comment.id, author)}>
+                <MessageCircle size={13} />
+                Reply
+              </button>
 
-          {comment.reply_count ? (
-            <button type="button" onClick={toggleReplies}>
-              {showReplies ? "Hide" : "View"} {comment.reply_count}{" "}
-              {comment.reply_count === 1 ? "reply" : "replies"}
-            </button>
-          ) : null}
+              {comment.reply_count ? (
+                <button type="button" onClick={toggleReplies}>
+                  {showReplies ? "Hide" : "View"} {comment.reply_count}{" "}
+                  {comment.reply_count === 1 ? "reply" : "replies"}
+                </button>
+              ) : null}
+            </>
+          )}
 
           {isOwnComment && (
             <button
@@ -212,11 +223,19 @@ export default function CommentItem({
           </span>
         ) : null}
 
-        {showReplies && (
+        {!isReply && showReplies && (
           <div className="watch-comment-replies">
             {repliesLoading ? (
               <span>Loading replies...</span>
-            ) : replies.length ? (
+            ) : repliesError ? (
+              <div>
+                <span>Could not load replies.</span>
+
+                <button type="button" onClick={() => loadReplies()}>
+                  Try again
+                </button>
+              </div>
+            ) : replies.length > 0 ? (
               replies.map((reply) => (
                 <CommentItem
                   key={reply.id}
@@ -224,6 +243,7 @@ export default function CommentItem({
                   videoId={videoId}
                   user={user}
                   onReply={onReply}
+                  isReply
                 />
               ))
             ) : (
