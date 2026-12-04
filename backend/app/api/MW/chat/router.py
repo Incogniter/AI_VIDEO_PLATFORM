@@ -1,6 +1,4 @@
-import logging
 from uuid import UUID
-
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -14,10 +12,7 @@ from app.api.MW.chat.service import (
     send_message,
 )
 from app.db.session import get_db
-from app.realtime.connection_manager import manager
 
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/chat",
@@ -109,108 +104,38 @@ def list_messages(
 
 
 # =====================================================
-# SEND MESSAGE + REALTIME DELIVERY
+# SEND MESSAGE
+# Supabase Database Trigger handles realtime Broadcast.
 # =====================================================
 
 @router.post("/conversations/{conversation_id}/messages")
-async def create_message(
+def create_message(
     conversation_id: UUID,
     body: SendMessageBody,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
-    # Persist the message first.
-    result = send_message(
+    return send_message(
         db=db,
         user=user,
         conversation_id=conversation_id,
         content=body.content,
     )
 
-    recipient_id = result["recipient_id"]
-    room = f"user:{recipient_id}"
-
-    event = {
-        "type": "chat.message.created",
-        "payload": result,
-    }
-
-    # Attempt realtime delivery after the database commit.
-    try:
-        delivered = await manager.broadcast(
-            room,
-            event,
-        )
-
-        logger.info(
-            "[CHAT REALTIME] message_id=%s conversation_id=%s "
-            "sender=%s recipient=%s room=%s delivered=%s",
-            result["message_id"],
-            conversation_id,
-            result["sender_id"],
-            recipient_id,
-            room,
-            delivered,
-        )
-
-    except Exception:
-        logger.exception(
-            "[CHAT REALTIME] Failed to broadcast message_id=%s "
-            "recipient=%s",
-            result["message_id"],
-            recipient_id,
-        )
-
-    # The message remains successfully persisted even if realtime fails.
-    return result
-
 
 # =====================================================
-# MARK CONVERSATION AS READ + REALTIME RECEIPT
+# MARK CONVERSATION AS READ
+# Supabase Database Trigger handles realtime read receipts.
 # =====================================================
 
 @router.post("/conversations/{conversation_id}/read")
-async def read_conversation(
+def read_conversation(
     conversation_id: UUID,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
-    result = mark_conversation_read(
+    return mark_conversation_read(
         db=db,
         user=user,
         conversation_id=conversation_id,
     )
-
-    recipient_id = result.get("recipient_id")
-
-    if recipient_id:
-        room = f"user:{recipient_id}"
-
-        event = {
-            "type": "chat.message.read",
-            "payload": result,
-        }
-
-        try:
-            delivered = await manager.broadcast(
-                room,
-                event,
-            )
-
-            logger.info(
-                "[CHAT READ REALTIME] conversation_id=%s "
-                "reader=%s recipient=%s room=%s delivered=%s",
-                conversation_id,
-                result.get("reader_id"),
-                recipient_id,
-                room,
-                delivered,
-            )
-
-        except Exception:
-            logger.exception(
-                "[CHAT READ REALTIME] Failed for conversation_id=%s",
-                conversation_id,
-            )
-
-    return result
