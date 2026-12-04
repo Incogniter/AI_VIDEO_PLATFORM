@@ -762,3 +762,43 @@
     font-size: 8px;
   }
 }
+@media screen and (max-width: 393px) {
+  .chat-layout {
+    height: calc(100dvh - 180px);
+    min-height: 380px;
+  }
+
+  .chat-main-header {
+    height: 60px;
+    padding: 0 10px;
+    gap: 9px;
+  }
+
+  .chat-messages {
+    padding: 12px 9px;
+  }
+
+  .chat-message-content {
+    max-width: 86%;
+  }
+
+  .chat-composer {
+    margin: 0 7px 8px;
+    padding: 8px;
+  }
+
+  .chat-composer textarea {
+    font-size: 13px;
+    min-height: 34px;
+  }
+
+  .chat-composer-send {
+    width: 30px;
+    height: 30px;
+  }
+
+  .conversation-item {
+    min-height: 70px;
+    padding: 10px;
+  }
+}
