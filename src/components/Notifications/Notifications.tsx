@@ -95,17 +95,22 @@ export default function Notifications() {
     setIsOpen((previous) => !previous);
   }
 
-  function handleNotificationClick(notification: WatchNotification) {
-    if (!notification.is_read) {
-      markNotificationRead.mutate(notification.id);
-    }
-
-    setIsOpen(false);
-
-    if (notification.video_id) {
-      navigate(`/watch/${notification.video_id}`);
-    }
+function handleNotificationClick(notification: WatchNotification) {
+  if (!notification.is_read) {
+    markNotificationRead.mutate(notification.id);
   }
+
+  setIsOpen(false);
+
+  if (notification.conversation_id) {
+    navigate(`/inbox?conversation=${notification.conversation_id}`);
+    return;
+  }
+
+  if (notification.video_id) {
+    navigate(`/watch/${notification.video_id}`);
+  }
+}
 
   function handleMarkAllRead() {
     if (unreadCount > 0 && !markAllNotificationsRead.isPending) {
@@ -200,7 +205,11 @@ export default function Notifications() {
                   </div>
 
                   <div className="notification-content">
-                    <p>{notification.message}</p>
+                    <p>
+                      {notification.type === "new_message"
+                        ? `${notification.actor_name || "Someone"} sent you a message: ${notification.message}`
+                        : notification.message}
+                    </p>
 
                     <time dateTime={notification.created_at}>
                       {formatNotificationTime(notification.created_at)}

@@ -12,7 +12,24 @@ import {
   markConversationRead,
   sendMessage,
 } from "../api/chat";
+import { useEffect } from "react";
+import { supabase } from "../auth/supabase";
 
+type ChatMessageEvent = {
+  id?: string;
+  message_id?: string;
+  conversation_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  edited_at?: string | null;
+};
+
+type ChatReadEvent = {
+  conversation_id: string;
+  reader_id: string;
+  last_read_at: string | null;
+};
 // =====================================================
 // QUERY KEYS
 // =====================================================
@@ -140,4 +157,107 @@ export function useMarkConversationRead() {
       ]);
     },
   });
+}
+
+
+export function useChatRealtime(userId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!userId || !supabase) return;
+
+    let disposed = false;
+
+    const topic = `chat:user:${userId}`;
+  const supabaseClient = supabase;
+
+    const refreshChat = () => {
+      if (disposed) return;
+
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.all,
+      });
+    };
+
+    const handleMessage = async (payload: ChatMessageEvent) => {
+      if (!payload?.conversation_id || !payload.sender_id) return;
+
+      refreshChat();
+
+      // Do not show a toast for messages sent by the current user.
+      if (payload.sender_id === userId) return;
+
+      const activeConversation =
+        window.location.pathname === "/inbox"
+          ? new URLSearchParams(window.location.search).get("conversation")
+          : null;
+
+      if (activeConversation === payload.conversation_id) {
+        try {
+          await markConversationRead(payload.conversation_id);
+
+          refreshChat();
+        } catch (error) {
+          console.error(
+            "[Chat Realtime] Could not mark conversation as read:",
+            error,
+          );
+        }
+
+        return;
+      }
+
+      window.dispatchEvent(
+        new CustomEvent("synapse:chat-toast", {
+          detail: {
+            conversationId: payload.conversation_id,
+            senderId: payload.sender_id,
+            senderName: "New message",
+            senderAvatar: null,
+            content: payload.content || "Sent you a message.",
+          },
+        }),
+      );
+    };
+
+    const handleRead = (payload: ChatReadEvent) => {
+      if (!payload?.conversation_id) return;
+
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.messages(payload.conversation_id),
+      });
+
+      refreshChat();
+    };
+
+    const channel = supabaseClient
+      .channel(topic, {
+        config: {
+          private: true,
+        },
+      })
+      .on("broadcast", { event: "chat.message.created" }, ({ payload }) => {
+        void handleMessage(payload as ChatMessageEvent);
+      })
+      .on("broadcast", { event: "chat.message.read" }, ({ payload }) => {
+        handleRead(payload as ChatReadEvent);
+      })
+      .subscribe((status, error) => {
+        console.info("[Chat Realtime]", {
+          topic,
+          status,
+          error: error?.message,
+        });
+
+        if (status === "SUBSCRIBED") {
+          refreshChat();
+        }
+      });
+
+    return () => {
+      disposed = true;
+
+      void supabaseClient.removeChannel(channel);
+    };
+  }, [userId, queryClient]);
 }

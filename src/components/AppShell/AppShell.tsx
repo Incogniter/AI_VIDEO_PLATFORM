@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type MouseEvent,
 } from "react";
-import { useConversations } from "../../hooks/useChat";
+import { useConversations, useChatRealtime } from "../../hooks/useChat";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import ChatToast from "../Notifications/ChatToast";
 import {
@@ -54,6 +54,7 @@ export default function AppShell() {
 
   const { user } = useAuth();
   const { requestAuth } = useAuthDialog();
+  useChatRealtime(user?.id);
   const conversationsQuery = useConversations(Boolean(user));
 
   const unreadMessages =
