@@ -199,7 +199,9 @@ export function useNotificationRealtime(userId: string | undefined) {
 
             return;
           }
-
+          if (event.type?.startsWith("chat.")) {
+            return;
+          }
           if (event.type === "chat.message.created") {
             const payload = event.payload;
 
@@ -219,7 +221,7 @@ export function useNotificationRealtime(userId: string | undefined) {
               handleChatRead(event.payload);
             }
           }
-        };
+        };;
 
         currentSocket.onerror = () => {
           currentSocket.close();
