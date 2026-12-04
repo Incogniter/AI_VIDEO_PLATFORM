@@ -755,9 +755,15 @@
   /* Page */
 
   .page-content {
-    padding: 25px 16px 90px;
+    padding: 10px 15px 53px;
   }
 
+  .inbox-page-header {
+    margin-top: 0;
+  }
+.inbox-page-header .eyebrow {
+    display: none;
+  }
   /* Bottom Navigation */
 
   .mobile-nav {
