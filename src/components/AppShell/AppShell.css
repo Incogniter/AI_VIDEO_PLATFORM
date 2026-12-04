@@ -1,3 +1,7 @@
+/* =====================================================
+   SIDEBAR
+===================================================== */
+
 .sidebar {
   width: 244px;
   position: fixed;
@@ -190,14 +194,18 @@
   letter-spacing: 2px;
 }
 
-/* Main Layout */
+/* =====================================================
+   MAIN LAYOUT
+===================================================== */
 
 .main-column {
   margin-left: 244px;
   min-height: 100vh;
 }
 
-/* Topbar */
+/* =====================================================
+   TOPBAR
+===================================================== */
 
 .topbar {
   height: 76px;
@@ -213,7 +221,9 @@
   border-bottom: 1px solid #202325;
 }
 
-/* Search */
+/* =====================================================
+   SEARCH
+===================================================== */
 
 .search-box {
   height: 40px;
@@ -410,7 +420,9 @@
   color: #ffaaa4;
 }
 
-/* Header Actions */
+/* =====================================================
+   HEADER ACTIONS
+===================================================== */
 
 .topbar-actions {
   margin-left: auto;
@@ -452,6 +464,7 @@
 .icon-button:hover {
   color: white;
 }
+
 .nav-badge-unread {
   background: var(--lime);
   color: #171b13;
@@ -478,11 +491,14 @@
   font-weight: 850;
   line-height: 1;
 }
+
 .notification-button {
   display: grid;
 }
 
-/* Page */
+/* =====================================================
+   PAGE
+===================================================== */
 
 .page-content {
   max-width: 1440px;
@@ -497,7 +513,10 @@
 .mobile-nav {
   display: none;
 }
-/* Video Suggestion Creator */
+
+/* =====================================================
+   VIDEO SUGGESTION CREATOR
+===================================================== */
 
 .search-suggestion-creator {
   display: flex;
@@ -521,7 +540,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* API Status */
+
+/* =====================================================
+   API STATUS
+===================================================== */
 
 .api-status {
   display: flex;
@@ -556,7 +578,9 @@
   background: #e06e6e;
 }
 
-/* Navigation Buttons */
+/* =====================================================
+   NAVIGATION BUTTONS
+===================================================== */
 
 .nav-button {
   width: 100%;
@@ -595,7 +619,9 @@
   outline-offset: -2px;
 }
 
-/* Tablet */
+/* =====================================================
+   TABLET
+===================================================== */
 
 @media (max-width: 1100px) {
   .sidebar {
@@ -615,7 +641,9 @@
   }
 }
 
-/* Mobile */
+/* =====================================================
+   MOBILE
+===================================================== */
 
 @media (max-width: 760px) {
   .top-avatar {
@@ -627,14 +655,30 @@
     display: none;
   }
 
+  /* Main viewport layout */
+
   .main-column {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
     margin-left: 0;
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
+
+  /* Topbar */
 
   .topbar {
     height: 62px;
+    min-height: 62px;
+    flex: 0 0 62px;
     padding: 0 15px;
     gap: 9px;
+    position: relative;
   }
 
   /* Mobile Menu / Search Toggle */
@@ -752,27 +796,44 @@
     display: none;
   }
 
-  /* Page */
+  /* Page Content */
 
   .page-content {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 8px 15px 0;
+    margin: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  /* Inbox gets the available height without page scrolling */
+
+  .page-content:has(.inbox-page) {
+    overflow: hidden;
   }
 
   .inbox-page-header {
     margin-top: 0;
   }
-.inbox-page-header .eyebrow {
+
+  .inbox-page-header .eyebrow {
     display: none;
   }
+
   /* Bottom Navigation */
 
   .mobile-nav {
     position: fixed;
-    z-index: 6;
+    z-index: 20;
     bottom: 0;
     left: 0;
     right: 0;
-    height: 64px;
+    height: calc(64px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
     padding: 6px 8px max(6px, env(safe-area-inset-bottom));
     display: flex;
     justify-content: space-around;
@@ -799,7 +860,9 @@
   }
 }
 
-/* Small Mobile Screens */
+/* =====================================================
+   SMALL MOBILE SCREENS
+===================================================== */
 
 @media (max-width: 380px) {
   .mobile-brand {
@@ -838,7 +901,11 @@
     width: calc(100vw - 56px);
   }
 }
-/* iPhone 15 Pro / Narrow Mobile */
+
+/* =====================================================
+   IPHONE 15 PRO / 381px–393px
+===================================================== */
+
 @media screen and (min-width: 381px) and (max-width: 393px) {
   .topbar {
     padding-left: 12px;
@@ -855,11 +922,11 @@
   }
 
   .page-content {
-    padding: 10px 15px 53px;
+    padding: 8px 15px 0;
   }
 
   .mobile-nav {
-    height: 64px;
+    height: calc(64px + env(safe-area-inset-bottom));
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
 }

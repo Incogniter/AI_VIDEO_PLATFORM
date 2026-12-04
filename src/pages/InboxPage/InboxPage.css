@@ -488,11 +488,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .message-read-tooltip {
   display: inline-flex;
   align-items: center;
   cursor: help;
 }
+
 .own-message .chat-message-bubble {
   border-color: #52633d;
   border-radius: 13px 13px 3px 13px;
@@ -657,8 +659,27 @@
   }
 }
 
+/* =====================================================
+   MOBILE
+===================================================== */
+
 @media (max-width: 760px) {
-   .inbox-page-header {
+  /* Inbox page fills available AppShell height */
+
+  .inbox-page {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
+  /* Inbox header */
+
+  .inbox-page-header {
+    flex: 0 0 auto;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -669,22 +690,46 @@
     font-size: 21px;
     margin: 0;
   }
-  .inbox-page {
-    padding-bottom: 0;
-  }
+
+  /* Chat layout takes remaining height */
 
   .chat-layout {
-    height: calc(100dvh - 184px);
+    width: 100%;
+    height: auto;
     min-height: 0;
+    max-height: none;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    border-radius: 12px;
   }
+
+  /* Conversation sidebar */
 
   .chat-sidebar {
     display: flex;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
     border-right: 0;
   }
 
+  .conversation-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Active conversation */
+
   .chat-main {
     display: none;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
   }
 
   .chat-layout.mobile-chat-active .chat-sidebar {
@@ -695,28 +740,43 @@
     display: flex;
   }
 
+  /* Chat header */
+
   .chat-back-button {
     display: grid;
   }
 
   .chat-main-header {
     height: 65px;
+    min-height: 65px;
+    flex: 0 0 65px;
     padding: 0 13px;
   }
 
+  /* Messages */
+
   .chat-messages {
+    flex: 1 1 0;
+    min-height: 0;
     padding: 16px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .chat-message-content {
     max-width: 84%;
   }
 
+  /* Message composer */
+
   .chat-composer {
+    flex: 0 0 auto;
     margin: 0 10px 10px;
     padding: 9px 10px;
     border-radius: 13px;
   }
+
   .chat-composer-field {
     display: flex;
     align-items: center;
@@ -743,35 +803,45 @@
   .chat-composer-hint {
     display: none;
   }
+
+  /* Welcome screen */
+
   .chat-welcome {
     display: none;
   }
-}
 
-@media (max-width: 420px) {
-  .chat-layout {
-    height: calc(100dvh - 190px);
-    min-height: 400px;
-    border-radius: 11px;
+  .chat-first-message {
+    min-height: 0;
   }
 
-  .conversation-item {
-    padding: 11px;
-  }
+  /* Error */
 
-  .chat-message-bubble {
-    padding: 10px 12px;
-    font-size: 10px;
+  .chat-page-error {
+    flex: 0 0 auto;
   }
 }
+
+/* =====================================================
+   IPHONE 15 PRO / NARROW MOBILE
+===================================================== */
+
 @media screen and (max-width: 393px) {
+  .inbox-page-header {
+    margin-bottom: 8px;
+  }
+
+  .inbox-page-header h1 {
+    font-size: 21px;
+  }
+
   .chat-layout {
-    height: calc(100dvh - 180px);
-    min-height: 380px;
+    border-radius: 11px;
   }
 
   .chat-main-header {
     height: 60px;
+    min-height: 60px;
+    flex-basis: 60px;
     padding: 0 10px;
     gap: 9px;
   }
@@ -802,5 +872,10 @@
   .conversation-item {
     min-height: 70px;
     padding: 10px;
+  }
+
+  .chat-message-bubble {
+    padding: 10px 12px;
+    font-size: 10px;
   }
 }
