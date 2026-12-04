@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -5,7 +6,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import get_current_user
-
 from app.api.MW.chat.service import (
     create_or_get_conversation,
     get_conversations,
@@ -13,10 +13,11 @@ from app.api.MW.chat.service import (
     mark_conversation_read,
     send_message,
 )
-
 from app.db.session import get_db
 from app.realtime.connection_manager import manager
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/chat",
@@ -40,7 +41,7 @@ class SendMessageBody(BaseModel):
 
 
 # =====================================================
-# CREATE OR GET CONVERSATION
+# CREATE OR GET DIRECT CONVERSATION
 # =====================================================
 
 @router.post("/conversations")
@@ -108,7 +109,7 @@ def list_messages(
 
 
 # =====================================================
-# SEND MESSAGE
+# SEND MESSAGE + REALTIME DELIVERY
 # =====================================================
 
 @router.post("/conversations/{conversation_id}/messages")
@@ -118,6 +119,7 @@ async def create_message(
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
+    # Persist the message first.
     result = send_message(
         db=db,
         user=user,
@@ -125,22 +127,46 @@ async def create_message(
         content=body.content,
     )
 
-    # Publish only after the database transaction commits.
-    # The recipient receives the event through their user room.
+    recipient_id = result["recipient_id"]
+    room = f"user:{recipient_id}"
 
-    await manager.broadcast(
-        f"user:{result['recipient_id']}",
-        {
-            "type": "chat.message.created",
-            "payload": result,
-        },
-    )
+    event = {
+        "type": "chat.message.created",
+        "payload": result,
+    }
 
+    # Attempt realtime delivery after the database commit.
+    try:
+        delivered = await manager.broadcast(
+            room,
+            event,
+        )
+
+        logger.info(
+            "[CHAT REALTIME] message_id=%s conversation_id=%s "
+            "sender=%s recipient=%s room=%s delivered=%s",
+            result["message_id"],
+            conversation_id,
+            result["sender_id"],
+            recipient_id,
+            room,
+            delivered,
+        )
+
+    except Exception:
+        logger.exception(
+            "[CHAT REALTIME] Failed to broadcast message_id=%s "
+            "recipient=%s",
+            result["message_id"],
+            recipient_id,
+        )
+
+    # The message remains successfully persisted even if realtime fails.
     return result
 
 
 # =====================================================
-# MARK CONVERSATION AS READ
+# MARK CONVERSATION AS READ + REALTIME RECEIPT
 # =====================================================
 
 @router.post("/conversations/{conversation_id}/read")
@@ -157,16 +183,34 @@ async def read_conversation(
 
     recipient_id = result.get("recipient_id")
 
-    # Notify the other participant that their messages
-    # have been read.
-
     if recipient_id:
-        await manager.broadcast(
-            f"user:{recipient_id}",
-            {
-                "type": "chat.message.read",
-                "payload": result,
-            },
-        )
+        room = f"user:{recipient_id}"
+
+        event = {
+            "type": "chat.message.read",
+            "payload": result,
+        }
+
+        try:
+            delivered = await manager.broadcast(
+                room,
+                event,
+            )
+
+            logger.info(
+                "[CHAT READ REALTIME] conversation_id=%s "
+                "reader=%s recipient=%s room=%s delivered=%s",
+                conversation_id,
+                result.get("reader_id"),
+                recipient_id,
+                room,
+                delivered,
+            )
+
+        except Exception:
+            logger.exception(
+                "[CHAT READ REALTIME] Failed for conversation_id=%s",
+                conversation_id,
+            )
 
     return result
