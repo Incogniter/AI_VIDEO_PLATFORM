@@ -8,8 +8,10 @@ type RealtimePayload = {
   video_id?: string;
   creator_id?: string;
   comment_id?: string;
+  parent_id?: string | null;
   actor_id?: string | null;
   reaction?: string | null;
+  action?: string;
   [key: string]: unknown;
 };
 
@@ -32,11 +34,9 @@ export function useWatchRealtime({
     }
 
     const client = supabase;
-
     let disposed = false;
 
     const videoTopic = `watch:video:${videoId}`;
-
     const creatorTopic = creatorId ? `watch:creator:${creatorId}` : null;
 
     // =====================================================
@@ -52,46 +52,55 @@ export function useWatchRealtime({
     };
 
     // =====================================================
-    // VIDEO EVENTS
+    // VIDEO REACTION
     // =====================================================
 
     const handleVideoReaction = (payload: RealtimePayload) => {
-      const eventVideoId = payload.video_id;
-
-      if (eventVideoId && eventVideoId !== videoId) {
+      if (payload.video_id && payload.video_id !== videoId) {
         return;
       }
 
       invalidate(watchKeys.reactions(videoId));
     };
 
-    const handleCommentCreated = (payload: RealtimePayload) => {
-      const eventVideoId = payload.video_id;
+    // =====================================================
+    // COMMENT CREATED
+    // =====================================================
 
-      if (eventVideoId && eventVideoId !== videoId) {
+    const handleCommentCreated = (payload: RealtimePayload) => {
+      if (payload.video_id && payload.video_id !== videoId) {
         return;
       }
 
+      // Refresh top-level comments.
       invalidate(watchKeys.comments(videoId));
 
-      if (typeof payload.comment_id === "string") {
-        invalidate(watchKeys.replies(payload.comment_id));
+      // If this is a reply, refresh its parent's replies.
+      if (typeof payload.parent_id === "string") {
+        invalidate(watchKeys.replies(payload.parent_id));
       }
     };
+
+    // =====================================================
+    // COMMENT DELETED
+    // =====================================================
 
     const handleCommentDeleted = (payload: RealtimePayload) => {
-      const eventVideoId = payload.video_id;
-
-      if (eventVideoId && eventVideoId !== videoId) {
+      if (payload.video_id && payload.video_id !== videoId) {
         return;
       }
 
       invalidate(watchKeys.comments(videoId));
 
-      if (typeof payload.comment_id === "string") {
-        invalidate(watchKeys.replies(payload.comment_id));
+      // If the deleted comment was a reply, refresh its parent.
+      if (typeof payload.parent_id === "string") {
+        invalidate(watchKeys.replies(payload.parent_id));
       }
     };
+
+    // =====================================================
+    // COMMENT REACTION
+    // =====================================================
 
     const handleCommentReaction = (payload: RealtimePayload) => {
       if (typeof payload.comment_id !== "string") {
@@ -102,13 +111,11 @@ export function useWatchRealtime({
     };
 
     // =====================================================
-    // CREATOR EVENTS
+    // CREATOR SUBSCRIPTION
     // =====================================================
 
     const handleCreatorSubscription = (payload: RealtimePayload) => {
-      const eventCreatorId = payload.creator_id;
-
-      if (creatorId && eventCreatorId && eventCreatorId !== creatorId) {
+      if (creatorId && payload.creator_id && payload.creator_id !== creatorId) {
         return;
       }
 
@@ -135,11 +142,10 @@ export function useWatchRealtime({
     };
 
     // =====================================================
-    // SUBSCRIBE
+    // CHANNEL SUBSCRIPTIONS
     // =====================================================
 
     let videoChannel: ReturnType<typeof client.channel> | null = null;
-
     let creatorChannel: ReturnType<typeof client.channel> | null = null;
 
     async function subscribe() {
@@ -151,12 +157,15 @@ export function useWatchRealtime({
 
         if (disposed) return;
 
+        // Watch realtime requires authentication.
         if (error || !session?.access_token) {
-          console.warn("[Watch Realtime] No authenticated session.", error);
+          console.info(
+            "[Watch Realtime] Authentication required. Skipping subscription.",
+            error,
+          );
           return;
         }
 
-        // Authenticate Supabase Realtime with the current JWT.
         await client.realtime.setAuth(session.access_token);
 
         if (disposed) return;
@@ -228,10 +237,8 @@ export function useWatchRealtime({
                 error: error?.message,
               });
 
-              if (status === "SUBSCRIBED") {
-                if (creatorId) {
-                  invalidate(watchKeys.subscription(creatorId));
-                }
+              if (status === "SUBSCRIBED" && creatorId) {
+                invalidate(watchKeys.subscription(creatorId));
               }
             });
         }
@@ -246,7 +253,6 @@ export function useWatchRealtime({
 
     window.addEventListener("online", refreshWatchData);
     window.addEventListener("focus", refreshWatchData);
-
     document.addEventListener("visibilitychange", refreshWatchData);
 
     void subscribe();
@@ -260,7 +266,6 @@ export function useWatchRealtime({
 
       window.removeEventListener("online", refreshWatchData);
       window.removeEventListener("focus", refreshWatchData);
-
       document.removeEventListener("visibilitychange", refreshWatchData);
 
       if (videoChannel) {
