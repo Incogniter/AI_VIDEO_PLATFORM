@@ -1210,6 +1210,7 @@ def get_notifications(
                 n.actor_id,
                 n.video_id,
                 n.comment_id,
+                n.conversation_id,
                 n.notification_type,
                 n.message,
                 n.is_read,
@@ -1282,6 +1283,11 @@ def get_notifications(
                 "comment_id": (
                     str(row["comment_id"])
                     if row["comment_id"]
+                    else None
+                ),
+                "conversation_id": (
+                    str(row["conversation_id"])
+                    if row["conversation_id"]
                     else None
                 ),
                 "type": row["notification_type"],
