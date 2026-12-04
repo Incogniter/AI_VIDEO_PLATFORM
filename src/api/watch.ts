@@ -52,6 +52,7 @@ export type WatchNotification = {
   actor_avatar: string | null;
   video_id: string | null;
   comment_id: string | null;
+    conversation_id: string | null;
   type: string;
   message: string;
   is_read: boolean;
