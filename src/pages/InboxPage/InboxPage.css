@@ -658,18 +658,24 @@
 }
 
 @media (max-width: 760px) {
-  .inbox-page-header {
-    margin-top: 0;
+   .inbox-page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 0 0 8px;
   }
 
   .inbox-page-header h1 {
-    font-size: 23px;
+    font-size: 21px;
+    margin: 0;
+  }
+  .inbox-page {
+    padding-bottom: 0;
   }
 
   .chat-layout {
-    height: calc(100dvh - 205px);
-    min-height: 420px;
-    grid-template-columns: 1fr;
+    height: calc(100dvh - 184px);
+    min-height: 0;
   }
 
   .chat-sidebar {
