@@ -766,21 +766,20 @@ export default function InboxPage() {
               {/* COMPOSER */}
 
               <form className="chat-composer" onSubmit={handleSendMessage}>
-                <textarea
-                  value={message}
-                  onChange={(event) => setMessage(event.target.value)}
-                  onKeyDown={handleComposerKeyDown}
-                  placeholder="Write a message..."
-                  rows={1}
-                  maxLength={5000}
-                  disabled={sendMessageMutation.isPending}
-                />
-
-                <div className="chat-composer-footer">
-                  <span>Enter to send · Shift + Enter for new line</span>
+                <div className="chat-composer-field">
+                  <textarea
+                    value={message}
+                    onChange={(event) => setMessage(event.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    placeholder="Write a message..."
+                    rows={1}
+                    maxLength={5000}
+                    disabled={sendMessageMutation.isPending}
+                  />
 
                   <button
                     type="submit"
+                    className="chat-composer-send"
                     disabled={!message.trim() || sendMessageMutation.isPending}
                     aria-label="Send message"
                   >
@@ -791,6 +790,10 @@ export default function InboxPage() {
                     )}
                   </button>
                 </div>
+
+                <span className="chat-composer-hint">
+                  Enter to send · Shift + Enter for new line
+                </span>
               </form>
             </>
           )}

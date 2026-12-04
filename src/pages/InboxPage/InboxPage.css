@@ -574,10 +574,16 @@
   border-color: #60764a;
 }
 
+.chat-composer-field {
+  position: relative;
+  width: 100%;
+}
+
 .chat-composer textarea {
   width: 100%;
   min-height: 37px;
   max-height: 130px;
+  padding-right: 45px;
   resize: vertical;
   outline: none;
   border: 0;
@@ -591,19 +597,10 @@
   color: #777f7a;
 }
 
-.chat-composer-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.chat-composer-footer > span {
-  color: #727b75;
-  font-size: 9px;
-}
-
-.chat-composer-footer button {
+.chat-composer-send {
+  position: absolute;
+  right: 0;
+  bottom: 0;
   width: 32px;
   height: 32px;
   display: grid;
@@ -615,14 +612,21 @@
   transition: .15s;
 }
 
-.chat-composer-footer button:hover:not(:disabled) {
+.chat-composer-send:hover:not(:disabled) {
   background: #d6fa91;
   transform: translateY(-1px);
 }
 
-.chat-composer-footer button:disabled {
+.chat-composer-send:disabled {
   opacity: .35;
   cursor: not-allowed;
+}
+
+.chat-composer-hint {
+  display: block;
+  margin-top: 7px;
+  color: #727b75;
+  font-size: 9px;
 }
 
 /* =====================================================
@@ -704,8 +708,35 @@
 
   .chat-composer {
     margin: 0 10px 10px;
+    padding: 9px 10px;
+    border-radius: 13px;
+  }
+  .chat-composer-field {
+    display: flex;
+    align-items: center;
   }
 
+  .chat-composer textarea {
+    min-height: 35px;
+    max-height: 100px;
+    padding: 8px 45px 8px 3px;
+    resize: none;
+    font-size: 13px;
+  }
+
+  .chat-composer-send {
+    right: 0;
+    bottom: 50%;
+    transform: translateY(50%);
+  }
+
+  .chat-composer-send:hover:not(:disabled) {
+    transform: translateY(50%);
+  }
+
+  .chat-composer-hint {
+    display: none;
+  }
   .chat-welcome {
     display: none;
   }
@@ -726,8 +757,44 @@
     padding: 10px 12px;
     font-size: 10px;
   }
+}
+@media screen and (max-width: 393px) {
+  .chat-layout {
+    height: calc(100dvh - 180px);
+    min-height: 380px;
+  }
 
-  .chat-composer-footer > span {
-    font-size: 8px;
+  .chat-main-header {
+    height: 60px;
+    padding: 0 10px;
+    gap: 9px;
+  }
+
+  .chat-messages {
+    padding: 12px 9px;
+  }
+
+  .chat-message-content {
+    max-width: 86%;
+  }
+
+  .chat-composer {
+    margin: 0 7px 8px;
+    padding: 8px;
+  }
+
+  .chat-composer textarea {
+    font-size: 13px;
+    min-height: 34px;
+  }
+
+  .chat-composer-send {
+    width: 30px;
+    height: 30px;
+  }
+
+  .conversation-item {
+    min-height: 70px;
+    padding: 10px;
   }
 }
