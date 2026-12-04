@@ -711,7 +711,7 @@
     padding: 9px 10px;
     border-radius: 13px;
   }
-    .chat-composer-field {
+  .chat-composer-field {
     display: flex;
     align-items: center;
   }
@@ -756,10 +756,6 @@
   .chat-message-bubble {
     padding: 10px 12px;
     font-size: 10px;
-  }
-
-  .chat-composer-footer > span {
-    font-size: 8px;
   }
 }
 @media screen and (max-width: 393px) {

@@ -838,3 +838,28 @@
     width: calc(100vw - 56px);
   }
 }
+/* iPhone 15 Pro / Narrow Mobile */
+@media screen and (min-width: 381px) and (max-width: 393px) {
+  .topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+    gap: 7px;
+  }
+
+  .mobile-brand {
+    font-size: 15px;
+  }
+
+  .topbar-actions {
+    gap: 4px;
+  }
+
+  .page-content {
+    padding: 10px 15px 53px;
+  }
+
+  .mobile-nav {
+    height: 64px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+}
