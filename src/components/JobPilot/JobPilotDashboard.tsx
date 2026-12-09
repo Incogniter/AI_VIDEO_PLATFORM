@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { BriefcaseBusiness, Sparkles } from "lucide-react";
 
-import JobPilotSidebar from "./JobPilotSidebar";
-import "../../pages/JobPilot/JobPilotPage.css";
+import JobPilotNavigation from "./JobPilotNavigation";
+import "./JobPilotDashboard.css";
+
 import AISettingsPage from "../../pages/JobPilot/AISettingsPage";
 import ApplicationsPage from "../../pages/JobPilot/ApplicationsPage";
 import CareerProfilePage from "../../pages/JobPilot/CareerProfilePage";
@@ -70,11 +72,37 @@ export default function JobPilotDashboard() {
 
   return (
     <div className="jp-dashboard">
-      <JobPilotSidebar
+      {/* JobPilot workspace header */}
+      <header className="jp-workspace-header">
+        <div className="jp-workspace-brand">
+          <div className="jp-workspace-logo">
+            <BriefcaseBusiness size={19} />
+          </div>
+
+          <div>
+            <div className="jp-workspace-title">
+              JobPilot
+              <span className="jp-workspace-version">AI</span>
+            </div>
+
+            <p>Your career intelligence workspace</p>
+          </div>
+        </div>
+
+        <div className="jp-workspace-status">
+          <span className="jp-status-indicator" />
+          <Sparkles size={14} />
+          AI WORKSPACE
+        </div>
+      </header>
+
+      {/* Horizontal section navigation */}
+      <JobPilotNavigation
         activeSection={activeSection}
         onNavigate={setActiveSection}
       />
 
+      {/* Active section */}
       <main className="jp-main">
         <div className="jp-main-content">{renderPage()}</div>
       </main>

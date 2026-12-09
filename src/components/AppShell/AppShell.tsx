@@ -62,6 +62,9 @@ const { user, backendUser } = useAuth();
   const { requestAuth } = useAuthDialog();
   const canAccessJobPilot =
     backendUser?.permissions.includes("jobpilot:access") ?? false;
+    const visibleLinks = links.filter(
+      (link) => link.label !== "JobPilot" || canAccessJobPilot,
+    );
   useChatRealtime(user?.id);
   const conversationsQuery = useConversations(Boolean(user));
 
@@ -227,7 +230,7 @@ const { user, backendUser } = useAuth();
         <div className="nav-label">YOUR SPACE</div>
 
         <nav className="side-nav" aria-label="Main navigation">
-          {links.map(({ label, to, icon: Icon, badge }) =>
+          {visibleLinks.map(({ label, to, icon: Icon, badge }) =>
             label === "Upload" ? (
               <button
                 key={label}
