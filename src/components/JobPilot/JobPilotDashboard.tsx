@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import JobPilotSidebar from "./JobPilotSidebar";
-import "./JobPilotDashboard.css";
+import "../../pages/JobPilot/JobPilotPage.css";
 import AISettingsPage from "../../pages/JobPilot/AISettingsPage";
 import ApplicationsPage from "../../pages/JobPilot/ApplicationsPage";
 import CareerProfilePage from "../../pages/JobPilot/CareerProfilePage";
