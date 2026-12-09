@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
-from app.api.MW.auth.service import (approve_device_login_request, create_device_login_request, exchange_device_login, get_current_user)
+from app.api.MW.auth.service import (approve_device_login_request, create_device_login_request, exchange_device_login, get_current_user,get_current_user_context)
 from app.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -48,10 +48,15 @@ def exchange_device_login_token(request_id: UUID, body: DeviceLoginSecretBody, d
 
 
 @router.get("/me")
-def current_user(user: dict = Depends(get_current_user)) -> dict:
+def current_user(
+    user: dict = Depends(get_current_user_context),
+) -> dict:
     return {
         "id": user["id"],
         "email": user.get("email"),
         "phone": user.get("phone"),
+        "user_roles": user["user_roles"],
+        "effective_roles": sorted(user["effective_roles"]),
+        "permissions": sorted(user["permissions"]),
         "user_metadata": user.get("user_metadata", {}),
     }
