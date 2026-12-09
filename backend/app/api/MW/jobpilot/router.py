@@ -27,7 +27,9 @@ from app.api.MW.jobpilot.models.schemas import (
     JobDescriptionRequest,
     ResumeTailoringRequest,
 )
-
+from app.api.MW.jobpilot.services.adzuna_discovery_service import (
+    search_adzuna_jobs,
+)
 from app.api.MW.jobpilot.models.career_schemas import CareerProfile
 
 from app.api.MW.jobpilot.services.career_service import (
@@ -856,4 +858,59 @@ async def generate_job_tailored_resume(
     return {
         "success": True,
         "resume": result,
+    }
+@router.get("/jobs/discover")
+async def discover_jobs(
+    query: str = Query(
+        ...,
+        min_length=2,
+        max_length=150,
+    ),
+    location: str | None = Query(
+        default=None,
+        max_length=120,
+    ),
+    page: int = Query(
+        default=1,
+        ge=1,
+        le=5,
+    ),
+    per_page: int = Query(
+        default=20,
+        ge=1,
+        le=50,
+    ),
+    days_old: int = Query(
+        default=30,
+        ge=1,
+        le=90,
+    ),
+    employment_type: str = Query(
+        default="any",
+        pattern="^(any|full_time|part_time|permanent|contract)$",
+    ),
+    work_mode: str = Query(
+        default="any",
+        pattern="^(any|remote|hybrid|onsite)$",
+    ),
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    result = await search_adzuna_jobs(
+        db=db,
+        user_id=str(user["id"]),
+        query=query,
+        location=location,
+        page=page,
+        per_page=per_page,
+        days_old=days_old,
+        employment_type=employment_type,
+        work_mode=work_mode,
+    )
+
+    return {
+        "success": True,
+        **result,
     }

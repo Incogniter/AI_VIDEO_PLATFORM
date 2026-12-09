@@ -12,6 +12,7 @@ JobSource = Literal[
     "naukri",
     "gmail",
     "authorized_api",
+    "adzuna"
 ]
 
 
