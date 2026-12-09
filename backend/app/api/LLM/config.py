@@ -17,14 +17,14 @@ def get_llm_settings() -> LLMSettings:
         api_key=os.getenv("GEMINI_API_KEY", ""),
         model=os.getenv(
             "GEMINI_MODEL",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
         ),
         base_url=os.getenv(
             "GEMINI_BASE_URL",
             "https://generativelanguage.googleapis.com/v1beta",
         ).rstrip("/"),
         timeout=float(
-            os.getenv("GEMINI_TIMEOUT", "60")
+            os.getenv("GEMINI_TIMEOUT", "120")
         ),
         max_output_tokens=int(
             os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "4096")
