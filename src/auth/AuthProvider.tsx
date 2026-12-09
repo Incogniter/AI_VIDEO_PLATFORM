@@ -20,6 +20,7 @@ type AuthContextValue = {
 
   isAuthLoading: boolean;
   isAuthorizationLoading: boolean;
+  authorizationError: string | null;
   isSupabaseConfigured: boolean;
 
   refreshAuthorization: () => Promise<void>;
@@ -48,51 +49,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isAuthorizationLoading, setIsAuthorizationLoading] = useState(false);
+  const [authorizationError, setAuthorizationError] = useState<string | null>(
+    null,
+  );
 
   const authorizationRequestVersion = useRef(0);
+  const backendUserRef = useRef<BackendUser | null>(null);
+  const userRef = useRef<User | null>(null);
 
-  const loadAuthorization = useCallback(async (userId: string) => {
-    const requestVersion = ++authorizationRequestVersion.current;
-
-    setIsAuthorizationLoading(true);
-    setBackendUser(null);
-
-    try {
-      const result = await getCurrentBackendUser();
-
-      if (requestVersion !== authorizationRequestVersion.current) {
-        return;
-      }
-
-      if (result.id !== userId) {
-        setBackendUser(null);
-        return;
-      }
-
-      setBackendUser(result);
-    } catch (error) {
-      if (requestVersion === authorizationRequestVersion.current) {
-        console.error("Failed to load backend authorization:", error);
-        setBackendUser(null);
-      }
-    } finally {
-      if (requestVersion === authorizationRequestVersion.current) {
-        setIsAuthorizationLoading(false);
-      }
-    }
+  const updateBackendUser = useCallback((value: BackendUser | null) => {
+    backendUserRef.current = value;
+    setBackendUser(value);
   }, []);
 
-  // Allow components to manually refresh backend permissions.
+  const updateUser = useCallback((value: User | null) => {
+    userRef.current = value;
+    setUser(value);
+  }, []);
+
+  const loadAuthorization = useCallback(
+    async (userId: string) => {
+      const requestVersion = ++authorizationRequestVersion.current;
+
+      // Keep existing authorization when refreshing the same user's data.
+      // Clear it only when the authenticated identity has changed.
+      if (backendUserRef.current?.id !== userId) {
+        updateBackendUser(null);
+      }
+
+      setAuthorizationError(null);
+      setIsAuthorizationLoading(true);
+
+      try {
+        const result = await getCurrentBackendUser();
+
+        if (requestVersion !== authorizationRequestVersion.current) {
+          return;
+        }
+
+        if (result.id !== userId) {
+          updateBackendUser(null);
+          setAuthorizationError(
+            "The authenticated user does not match the backend user.",
+          );
+          return;
+        }
+
+        updateBackendUser(result);
+      } catch (error) {
+        if (requestVersion === authorizationRequestVersion.current) {
+          console.error("Failed to load backend authorization:", error);
+
+          // Do not discard previously validated authorization for this user.
+          if (backendUserRef.current?.id !== userId) {
+            updateBackendUser(null);
+          }
+
+          setAuthorizationError(
+            "Unable to verify your account permissions. Please try again.",
+          );
+        }
+      } finally {
+        if (requestVersion === authorizationRequestVersion.current) {
+          setIsAuthorizationLoading(false);
+        }
+      }
+    },
+    [updateBackendUser],
+  );
+
   const refreshAuthorization = useCallback(async () => {
-    if (!user) {
+    const currentUser = userRef.current;
+
+    if (!currentUser) {
       authorizationRequestVersion.current += 1;
-      setBackendUser(null);
+
+      updateBackendUser(null);
+      setAuthorizationError(null);
       setIsAuthorizationLoading(false);
+
       return;
     }
 
-    await loadAuthorization(user.id);
-  }, [user, loadAuthorization]);
+    await loadAuthorization(currentUser.id);
+  }, [loadAuthorization, updateBackendUser]);
 
   useEffect(() => {
     if (!supabase) {
@@ -107,25 +147,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user ?? null;
+      const previousUser = userRef.current;
 
-      // Token refresh does not change the user's identity or permissions.
-      // Do not make another backend /me request.
+      // Token refresh does not change identity or permissions.
       if (event === "TOKEN_REFRESHED") {
-        setUser(nextUser);
+        updateUser(nextUser);
         setIsAuthLoading(false);
         return;
       }
 
-      authorizationRequestVersion.current += 1;
+      // Signed out: invalidate pending authorization requests and clear state.
+      if (!nextUser) {
+        authorizationRequestVersion.current += 1;
 
-      setUser(nextUser);
-      setBackendUser(null);
+        updateUser(null);
+        updateBackendUser(null);
+
+        setAuthorizationError(null);
+        setIsAuthLoading(false);
+        setIsAuthorizationLoading(false);
+
+        return;
+      }
+
+      const identityChanged = previousUser?.id !== nextUser.id;
+
+      updateUser(nextUser);
       setIsAuthLoading(false);
 
-      if (nextUser) {
+      if (identityChanged) {
+        authorizationRequestVersion.current += 1;
+
+        updateBackendUser(null);
+        setAuthorizationError(null);
+
         void loadAuthorization(nextUser.id);
-      } else {
-        setIsAuthorizationLoading(false);
+        return;
+      }
+
+      // Same user: don't repeatedly fetch authorization if already loaded.
+      if (backendUserRef.current?.id === nextUser.id) {
+        return;
+      }
+
+      // Retry authorization only when it hasn't been successfully loaded.
+      if (!isAuthorizationLoading) {
+        void loadAuthorization(nextUser.id);
       }
     });
 
@@ -142,30 +209,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ) {
           const sessionUser = data.session?.user ?? null;
 
-          setUser(sessionUser);
+          updateUser(sessionUser);
 
-          if (sessionUser) {
-            void loadAuthorization(sessionUser.id);
-          } else {
-            setBackendUser(null);
+          if (!sessionUser) {
+            updateBackendUser(null);
+            setAuthorizationError(null);
             setIsAuthorizationLoading(false);
+          } else if (backendUserRef.current?.id !== sessionUser.id) {
+            void loadAuthorization(sessionUser.id);
           }
         }
 
         setIsAuthLoading(false);
       })
-      .catch(() => {
+      .catch((error) => {
         if (active) {
+          console.error("Failed to restore auth session:", error);
           setIsAuthLoading(false);
         }
       });
 
     return () => {
       active = false;
+
       authorizationRequestVersion.current += 1;
       subscription.unsubscribe();
     };
-  }, [loadAuthorization]);
+  }, [loadAuthorization, updateBackendUser, updateUser]);
 
   async function signInWithGoogle() {
     const { error } = await requireSupabase().auth.signInWithOAuth({
@@ -217,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (result.error) throw result.error;
 
-    setUser(result.data.user);
+    updateUser(result.data.user);
 
     if (result.data.user) {
       void loadAuthorization(result.data.user.id);
@@ -233,7 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (error) throw error;
 
-    setUser(data.user);
+    updateUser(data.user);
   }
 
   async function signOut() {
@@ -243,8 +313,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     authorizationRequestVersion.current += 1;
 
-    setUser(null);
-    setBackendUser(null);
+    updateUser(null);
+    updateBackendUser(null);
+
+    setAuthorizationError(null);
     setIsAuthorizationLoading(false);
   }
 
@@ -256,6 +328,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         isAuthLoading,
         isAuthorizationLoading,
+        authorizationError,
         isSupabaseConfigured,
 
         refreshAuthorization,
