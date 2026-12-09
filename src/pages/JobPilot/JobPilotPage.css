@@ -1026,3 +1026,101 @@
     width: 100%;
   }
 }
+/* =====================================================
+   JOBPILOT PUBLIC JOB DISCOVERY
+===================================================== */
+
+.jp-discovery-help {
+  display: block;
+  margin-top: 12px;
+  color: #899588;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.jp-discovery-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.jp-discovery-diagnostics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid #303a32;
+  border-radius: 9px;
+  background: #171d19;
+}
+
+.jp-discovery-diagnostics span {
+  color: #9ba59a;
+  font-size: 9px;
+}
+
+.jp-discovery-diagnostics strong {
+  color: #c7f36b;
+  font-size: 21px;
+}
+
+.jp-discovery-alert.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid #66532c;
+  background: #302919;
+  color: #f0d28c;
+  line-height: 1.5;
+}
+
+.jp-discovery-alert.warning svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.jp-public-job-description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 9px 0 0;
+  color: #a6b0a5;
+  font-size: 10px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.jp-manual-import-section {
+  margin-top: 28px;
+}
+
+.jp-discovery-page input[type="date"] {
+  color-scheme: dark;
+}
+
+.jp-discovery-page input:disabled,
+.jp-discovery-page textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+  .jp-discovery-diagnostics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .jp-discovery-diagnostics > div {
+    padding: 10px;
+  }
+
+  .jp-discovery-diagnostics strong {
+    font-size: 18px;
+  }
+
+  .jp-public-job-description {
+    font-size: 10px;
+  }
+}

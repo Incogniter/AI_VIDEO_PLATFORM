@@ -5,7 +5,41 @@ import type {
   JobMatchResult,
   TailoredResumeContent,
 } from "./jobpilotAI";
+export interface PublicDiscoveredJob {
+  title: string;
+  company: string | null;
+  location: string | null;
+  description: string;
+  url: string;
+  source: string;
+  posted_at: string | null;
+  discovered_at: string;
+}
 
+export interface DiscoveryDiagnostics {
+  queries_attempted?: number;
+  queries_succeeded?: number;
+  queries_failed?: number;
+  linkedin_results_found?: number;
+  jobs_returned?: number;
+  missing_publication_dates?: number;
+  outside_date_range?: number;
+  invalid_results?: number;
+  failed_queries?: {
+    query: string;
+    error: string;
+  }[];
+}
+
+export interface JobDiscoveryResponse {
+  success: boolean;
+  total: number;
+  posted_after: string;
+  posted_before: string;
+  jobs: PublicDiscoveredJob[];
+  diagnostics?: DiscoveryDiagnostics;
+  warnings?: string[];
+}
 // =========================================================
 // CAREER PROFILE TYPES
 // =========================================================
@@ -276,7 +310,70 @@ export async function getDiscoveredJobs(
 
   return response.data;
 }
+// =========================================================
+// PUBLIC JOB DISCOVERY
+// =========================================================
 
+export async function discoverPublicJobs(
+  postedAfter: string,
+  postedBefore: string,
+): Promise<JobDiscoveryResponse> {
+  const response = await apiClient.get<JobDiscoveryResponse>(
+    "/jobpilot/discover",
+    {
+      params: {
+        posted_after: postedAfter,
+        posted_before: postedBefore,
+      },
+      timeout: 120_000,
+    },
+  );
+
+  return response.data;
+}
+
+// =========================================================
+// IMPORT PUBLICLY DISCOVERED JOB
+// =========================================================
+
+export async function importPublicDiscoveredJob(
+  job: PublicDiscoveredJob,
+): Promise<JobImportResponse> {
+  const response = await apiClient.post<JobImportResponse>(
+    "/jobpilot/jobs/import",
+    {
+      source: "linkedin",
+      source_url: job.url,
+      job: {
+        job_title: job.title,
+        company_name: job.company,
+        location: job.location,
+        employment_type: null,
+        experience_min: null,
+        experience_max: null,
+        salary_min: null,
+        salary_max: null,
+        currency: null,
+        required_skills: [],
+        preferred_skills: [],
+        responsibilities: [],
+        qualifications: [],
+        description: job.description,
+      },
+      raw_metadata: {
+        imported_from: "jobpilot_public_discovery",
+        source: "linkedin",
+        posted_at: job.posted_at,
+        discovered_at: job.discovered_at,
+      },
+    },
+    {
+      timeout: 30_000,
+    },
+  );
+
+  return response.data;
+}
 // =========================================================
 // GET SINGLE SAVED JOB
 // =========================================================
