@@ -38,6 +38,8 @@ export async function uploadOriginalResume(
     "/jobpilot/resume",
     formData,
     {
+      timeout: 300_000,
+
       onUploadProgress: (event) => {
         if (!event.total || !onProgress) return;
 
