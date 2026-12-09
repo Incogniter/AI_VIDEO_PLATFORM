@@ -20,18 +20,18 @@ logger = logging.getLogger(__name__)
 SEARXNG_URL = "http://127.0.0.1:8080"
 
 SEARCH_TIMEOUT = 25.0
+ATS_TIMEOUT = 15.0
+
 MAX_RESULTS_PER_QUERY = 30
-MAX_QUERIES = 8
-MAX_FALLBACK_QUERIES = 6
+MAX_QUERIES = 18
+MAX_FALLBACK_QUERIES = 9
 MAX_CONCURRENT_SEARCHES = 3
 MAX_REJECTED_DIAGNOSTICS = 100
+MAX_RAW_SAMPLES = 40
+MAX_ATS_BOARDS = 15
+MAX_ATS_JOBS_PER_BOARD = 300
 
-USER_AGENT = "Mozilla/5.0 (compatible; JobPilot/1.0)"
-
-
-# =========================================================
-# JOB SOURCES
-# =========================================================
+USER_AGENT = "Mozilla/5.0 (compatible; JobPilot/2.0)"
 
 JOB_SOURCE_DOMAINS = {
     "linkedin": ["linkedin.com"],
@@ -49,51 +49,27 @@ JOB_SOURCE_DOMAINS = {
     "greenhouse": ["greenhouse.io"],
     "lever": ["lever.co"],
     "ashby": ["ashbyhq.com"],
-    "workday": ["myworkdayjobs.com", "workday.com"],
+    "workday": ["myworkdayjobs.com"],
     "smartrecruiters": ["smartrecruiters.com"],
 }
 
 TRACKING_PARAMETERS = {
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    "ref",
-    "referrer",
-    "source",
-    "trk",
-    "trackingid",
-    "lipi",
+    "utm_source", "utm_medium", "utm_campaign",
+    "utm_term", "utm_content", "ref", "referrer",
+    "source", "trk", "trackingid", "lipi",
 }
 
 JOB_PATH_SEGMENTS = {
-    "career",
-    "careers",
-    "job",
-    "jobs",
-    "opening",
-    "openings",
-    "position",
-    "positions",
-    "vacancy",
-    "vacancies",
-    "job-detail",
-    "job-details",
-    "job-posting",
-    "job-postings",
+    "career", "careers", "job", "jobs",
+    "opening", "openings", "position", "positions",
+    "vacancy", "vacancies", "job-detail",
+    "job-details", "job-posting", "job-postings",
 }
 
-PLATFORM_QUERY_TARGETS = {
-    "linkedin": "site:linkedin.com/jobs/view",
-    "naukri": "site:naukri.com/job-listings",
-    "indeed": "site:indeed.com/viewjob OR site:indeed.co.in/viewjob",
-    "wellfound": "site:wellfound.com/jobs",
-    "instahyre": "site:instahyre.com/job OR site:instahyre.com/jobs",
-    "company_careers": (
-        '("careers" OR "job openings" OR "open positions") '
-        '("apply" OR "job description")'
-    ),
+ATS_HOSTS = {
+    "greenhouse": {"boards.greenhouse.io", "job-boards.greenhouse.io"},
+    "lever": {"jobs.lever.co"},
+    "ashby": {"jobs.ashbyhq.com"},
 }
 
 
@@ -104,13 +80,12 @@ PLATFORM_QUERY_TARGETS = {
 def get_hostname(url: str) -> str | None:
     try:
         parsed = urlsplit(url.strip())
-
         hostname = (parsed.hostname or "").lower()
 
         if not hostname:
             return None
 
-        if parsed.scheme.lower() not in ("http", "https"):
+        if parsed.scheme.lower() not in {"http", "https"}:
             return None
 
         if parsed.username or parsed.password:
@@ -139,7 +114,7 @@ def identify_job_source(url: str) -> str:
         if any(domain_matches(hostname, domain) for domain in domains):
             return source
 
-    return "company_careers"
+    return "unclassified"
 
 
 def get_path_segments(url: str) -> list[str]:
@@ -159,15 +134,14 @@ def has_job_detail_after_segment(
 ) -> bool:
     allowed_segments = allowed_segments or JOB_PATH_SEGMENTS
 
-    for index, segment in enumerate(segments[:-1]):
-        if segment in allowed_segments and segments[index + 1]:
-            return True
-
-    return False
+    return any(
+        segment in allowed_segments and index + 1 < len(segments)
+        for index, segment in enumerate(segments)
+    )
 
 
 # =========================================================
-# JOB URL VALIDATION
+# STRICT JOB URL VALIDATION
 # =========================================================
 
 def is_known_job_board_url(url: str) -> bool:
@@ -179,12 +153,8 @@ def is_known_job_board_url(url: str) -> bool:
     parsed = urlsplit(url.strip())
     path = parsed.path.lower().rstrip("/")
     segments = get_path_segments(url)
-
     query = dict(parse_qsl(parsed.query))
     source = identify_job_source(url)
-
-    if not path and not query:
-        return False
 
     if source == "linkedin":
         return bool(
@@ -193,118 +163,77 @@ def is_known_job_board_url(url: str) -> bool:
         )
 
     if source == "naukri":
-        return (
-            bool(re.search(r"/job-listings?[-/]", path))
-            or bool(re.search(r"/jobs?/[^/]+", path))
-            or bool(re.search(r"/[^/]+-jobs-in-[^/]+", path))
+        return bool(
+            re.search(r"/job-listings?[-/]", path)
+            or re.search(r"/jobs?/[^/]+", path)
+            or re.search(r"/[^/]+-jobs-in-[^/]+", path)
         )
 
     if source == "indeed":
-        return (
-            path.endswith("/viewjob") and bool(query.get("jk"))
-        ) or (
-            bool(query.get("jk")) and "viewjob" in path
-        )
+        return "viewjob" in path and bool(query.get("jk"))
 
     if source == "wellfound":
         return (
             path.startswith("/jobs/")
             and len(segments) >= 2
-            and segments[-1] not in {"", "search"}
+            and segments[-1] != "search"
         ) or (
             path.startswith("/role/")
             and len(segments) >= 2
         )
 
     if source == "instahyre":
-        return (
-            has_job_detail_after_segment(
-                segments,
-                {"job", "jobs", "opportunity", "opportunities"},
-            )
-            or bool(re.search(r"/job-[^/]+", path))
+        return has_job_detail_after_segment(
+            segments,
+            {"job", "jobs", "opportunity", "opportunities"},
         )
 
     if source == "foundit":
         return has_job_detail_after_segment(
             segments,
             {"job", "jobs", "job-detail", "job-details"},
-        ) or bool(re.search(r"/job-listing/[^/]+", path))
+        )
 
     if source == "glassdoor":
-        return (
-            "/job-listing/" in path
-            or has_job_detail_after_segment(
-                segments,
-                {"job", "jobs"},
-            )
+        return "/job-listing/" in path or has_job_detail_after_segment(
+            segments, {"job", "jobs"}
         )
 
     if source == "cutshort":
         return has_job_detail_after_segment(
-            segments,
-            {"job", "jobs", "role"},
+            segments, {"job", "jobs", "role"}
         )
 
     if source in {"hirist", "iimjobs"}:
-        return (
-            has_job_detail_after_segment(
-                segments,
-                {"j", "job", "jobs"},
-            )
-            or bool(re.search(r"/job-[^/]+", path))
-        )
-
-    if source == "shine":
         return has_job_detail_after_segment(
-            segments,
-            {"job", "jobs", "job-detail"},
-        )
+            segments, {"j", "job", "jobs"}
+        ) or bool(re.search(r"/job-[^/]+", path))
 
-    if source == "timesjobs":
+    if source in {"shine", "timesjobs"}:
         return has_job_detail_after_segment(
-            segments,
-            {"job", "jobs", "job-detail"},
+            segments, {"job", "jobs", "job-detail"}
         )
 
     if source == "greenhouse":
         return (
-            "boards.greenhouse.io" in hostname
-            and has_job_detail_after_segment(segments, {"jobs"})
-        ) or (
-            "job-boards.greenhouse.io" in hostname
+            hostname in ATS_HOSTS["greenhouse"]
             and has_job_detail_after_segment(segments, {"jobs"})
         )
 
     if source == "lever":
-        return (
-            hostname == "jobs.lever.co"
-            and len(segments) >= 2
-        ) or (
-            "lever.co" in hostname
-            and has_job_detail_after_segment(segments, {"jobs"})
-        )
+        return hostname == "jobs.lever.co" and len(segments) >= 2
 
     if source == "ashby":
-        return (
-            hostname == "jobs.ashbyhq.com"
-            and len(segments) >= 2
-        ) or (
-            "ashbyhq.com" in hostname
-            and has_job_detail_after_segment(segments, {"job", "jobs"})
-        )
+        return hostname == "jobs.ashbyhq.com" and len(segments) >= 2
 
     if source == "workday":
         return (
-            "myworkdayjobs.com" in hostname
+            hostname.endswith("myworkdayjobs.com")
             and has_job_detail_after_segment(segments, {"job"})
         )
 
     if source == "smartrecruiters":
-        return (
-            hostname.endswith("smartrecruiters.com")
-            and has_job_detail_after_segment(segments, {"job"})
-        )
+        return has_job_detail_after_segment(segments, {"job"})
 
     return False
 
@@ -312,12 +241,7 @@ def is_known_job_board_url(url: str) -> bool:
 def is_company_career_url(url: str) -> bool:
     hostname = get_hostname(url)
 
-    if not hostname:
-        return False
-
-    source = identify_job_source(url)
-
-    if source != "company_careers":
+    if not hostname or identify_job_source(url) != "unclassified":
         return False
 
     segments = get_path_segments(url)
@@ -328,21 +252,12 @@ def is_company_career_url(url: str) -> bool:
     if not has_job_detail_after_segment(segments):
         return False
 
-    # Avoid accepting common search, listing and landing pages.
-    last_segment = segments[-1]
+    blocked = {
+        "search", "all", "list", "openings",
+        "careers", "jobs", "positions",
+    }
 
-    if last_segment in {
-        "search",
-        "all",
-        "list",
-        "openings",
-        "careers",
-        "jobs",
-        "positions",
-    }:
-        return False
-
-    return True
+    return segments[-1] not in blocked
 
 
 def is_job_listing_url(url: str) -> bool:
@@ -362,14 +277,12 @@ def get_url_rejection_reason(url: str) -> str:
     if not isinstance(url, str) or not url.strip():
         return "missing_url"
 
-    hostname = get_hostname(url)
-
-    if not hostname:
+    if not get_hostname(url):
         return "invalid_or_unsupported_url"
 
     source = identify_job_source(url)
 
-    if source == "company_careers":
+    if source == "unclassified":
         segments = get_path_segments(url)
 
         if not segments:
@@ -388,15 +301,6 @@ def get_url_rejection_reason(url: str) -> str:
     if source == "linkedin":
         return "not_an_individual_linkedin_job_posting"
 
-    if source == "naukri":
-        return "not_a_supported_naukri_job_detail_url"
-
-    if source == "wellfound":
-        return "not_an_individual_wellfound_job_posting"
-
-    if source == "instahyre":
-        return "not_an_individual_instahyre_job_posting"
-
     return f"unsupported_{source}_job_url_pattern"
 
 
@@ -406,7 +310,7 @@ def normalize_url(url: str) -> str:
 
     parsed = urlsplit(url.strip())
 
-    query_parameters = [
+    query = [
         (key, value)
         for key, value in parse_qsl(
             parsed.query,
@@ -415,15 +319,13 @@ def normalize_url(url: str) -> str:
         if key.lower() not in TRACKING_PARAMETERS
     ]
 
-    return urlunsplit(
-        (
-            parsed.scheme.lower(),
-            parsed.netloc.lower(),
-            parsed.path.rstrip("/"),
-            urlencode(query_parameters),
-            "",
-        )
-    )
+    return urlunsplit((
+        parsed.scheme.lower(),
+        parsed.netloc.lower(),
+        parsed.path.rstrip("/"),
+        urlencode(query),
+        "",
+    ))
 
 
 # =========================================================
@@ -451,7 +353,6 @@ def parse_posted_date(value: Any) -> date | None:
                 timestamp,
                 tz=timezone.utc,
             ).date()
-
         except (ValueError, OverflowError, OSError):
             return None
 
@@ -464,24 +365,17 @@ def parse_posted_date(value: Any) -> date | None:
         return datetime.fromisoformat(
             value.replace("Z", "+00:00")
         ).date()
-
     except ValueError:
         pass
 
-    formats = (
-        "%Y-%m-%d",
-        "%Y/%m/%d",
-        "%d-%m-%Y",
-        "%d/%m/%Y",
-        "%b %d, %Y",
-        "%B %d, %Y",
-        "%b %d %Y",
-        "%B %d %Y",
-    )
-
-    for date_format in formats:
+    for fmt in (
+        "%Y-%m-%d", "%Y/%m/%d",
+        "%d-%m-%Y", "%d/%m/%Y",
+        "%b %d, %Y", "%B %d, %Y",
+        "%b %d %Y", "%B %d %Y",
+    ):
         try:
-            return datetime.strptime(value, date_format).date()
+            return datetime.strptime(value, fmt).date()
         except ValueError:
             continue
 
@@ -492,116 +386,111 @@ def parse_relative_posting_date(
     text: str,
     reference_date: date | None = None,
 ) -> date | None:
-    if not isinstance(text, str) or not text.strip():
+    if not isinstance(text, str):
         return None
 
     reference_date = reference_date or datetime.now(
         timezone.utc
     ).date()
 
-    normalized = re.sub(r"\s+", " ", text.strip())
+    text = re.sub(r"\s+", " ", text.strip())
 
-    relative_match = re.search(
+    match = re.search(
         r"\b(?:posted|published|listed)\s+"
         r"(?:about\s+|over\s+)?"
         r"(?P<count>\d+)\s+"
         r"(?P<unit>minute|hour|day|week|month)s?\s+ago\b",
-        normalized,
-        re.IGNORECASE,
+        text,
+        re.I,
     )
 
-    if relative_match:
-        count = int(relative_match.group("count"))
-        unit = relative_match.group("unit").lower()
+    if match:
+        count = int(match.group("count"))
+        unit = match.group("unit").lower()
 
-        if unit in ("minute", "hour"):
-            days = 0
-        elif unit == "day":
-            days = count
-        elif unit == "week":
-            days = count * 7
-        elif unit == "month":
-            days = count * 30
-        else:
-            return None
+        days = {
+            "minute": 0,
+            "hour": 0,
+            "day": count,
+            "week": count * 7,
+            "month": count * 30,
+        }[unit]
 
         return reference_date - timedelta(days=days)
 
-    if re.search(
-        r"\b(?:posted|published|listed)\s+yesterday\b",
-        normalized,
-        re.IGNORECASE,
-    ):
+    if re.search(r"\bposted\s+yesterday\b", text, re.I):
         return reference_date - timedelta(days=1)
 
-    if re.search(
-        r"\b(?:posted|published|listed)\s+today\b",
-        normalized,
-        re.IGNORECASE,
-    ):
+    if re.search(r"\bposted\s+today\b", text, re.I):
         return reference_date
 
-    explicit_match = re.search(
-        r"\b(?:posted|published|listed)\s+"
-        r"(?:on\s+)?"
-        r"(?P<date>"
-        r"\d{4}-\d{1,2}-\d{1,2}"
-        r"|"
-        r"[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
-        r")",
-        normalized,
-        re.IGNORECASE,
+    match = re.search(
+        r"\b(?:posted|published|listed)\s+(?:on\s+)?"
+        r"(?P<date>\d{4}-\d{1,2}-\d{1,2}|"
+        r"[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4})",
+        text,
+        re.I,
     )
 
-    if explicit_match:
-        return parse_posted_date(explicit_match.group("date"))
-
-    return None
+    return parse_posted_date(match.group("date")) if match else None
 
 
-def extract_posted_date(
-    result: dict,
-) -> tuple[date | None, str | None]:
-    structured_fields = (
+def extract_posted_date(result: dict) -> tuple[date | None, str | None]:
+    fields = (
         "publishedDate",
         "published_date",
         "publication_date",
         "datePublished",
         "date_published",
+        "publishedAt",
     )
 
-    for field in structured_fields:
-        published_date = parse_posted_date(result.get(field))
-
-        if published_date:
-            return published_date, field
+    for field in fields:
+        parsed = parse_posted_date(result.get(field))
+        if parsed:
+            return parsed, field
 
     metadata = result.get("metadata")
 
     if isinstance(metadata, dict):
-        for field in (
-            "publishedDate",
-            "published_date",
-            "datePublished",
-            "date",
-        ):
-            published_date = parse_posted_date(metadata.get(field))
+        for field in fields + ("date",):
+            parsed = parse_posted_date(metadata.get(field))
+            if parsed:
+                return parsed, f"metadata.{field}"
 
-            if published_date:
-                return published_date, f"metadata.{field}"
+    parsed = parse_relative_posting_date(
+        result.get("content") or ""
+    )
 
-    snippet = result.get("content") or ""
-
-    published_date = parse_relative_posting_date(snippet)
-
-    if published_date:
-        return published_date, "search_snippet"
+    if parsed:
+        return parsed, "search_snippet"
 
     return None, None
 
 
 # =========================================================
-# CAREER PROFILE SEARCH QUERIES
+# CAREER PROFILE NORMALIZATION
+# =========================================================
+
+def profile_values(profile: dict, key: str) -> list[str]:
+    values = profile.get(key) or []
+
+    if isinstance(values, str):
+        values = [values]
+
+    return list(dict.fromkeys(
+        str(value).strip()
+        for value in values
+        if str(value).strip()
+    ))
+
+
+def safe_query_value(value: str) -> str:
+    return re.sub(r'["\n\r]+', " ", value).strip()
+
+
+# =========================================================
+# QUERY GENERATION
 # =========================================================
 
 def build_search_queries(profile: dict) -> list[str]:
@@ -611,157 +500,90 @@ def build_search_queries(profile: dict) -> list[str]:
             detail="Career Profile is incomplete.",
         )
 
-    roles = profile.get("target_roles") or []
-    locations = profile.get("preferred_locations") or []
-
-    if isinstance(roles, str):
-        roles = [roles]
-
-    if isinstance(locations, str):
-        locations = [locations]
-
-    roles = list(dict.fromkeys(
-        str(role).strip()
-        for role in roles
-        if str(role).strip()
-    ))
-
-    locations = list(dict.fromkeys(
-        str(location).strip()
-        for location in locations
-        if str(location).strip()
-    ))
+    roles = profile_values(profile, "target_roles")
+    locations = profile_values(profile, "preferred_locations")
 
     if not roles:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "Add target roles to your Career Profile "
-                "before discovering jobs."
-            ),
+            detail="Add target roles to your Career Profile before discovering jobs.",
         )
 
     if not locations:
         locations = ["India"]
 
+    # Round-robin role/location combinations.
+    combinations = [
+        (role, location)
+        for role in roles
+        for location in locations
+    ]
+
     queries = []
 
-    # Prioritize individual job-posting pages.
-    for role in roles:
-        safe_role = role.replace('"', " ").strip()
+    strategies = [
+        lambda r, l: f'"{r}" "{l}" job vacancy apply',
+        lambda r, l: f'"{r}" "{l}" "job description" hiring',
+        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
+        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
+        lambda r, l: f'site:jobs.ashbyhq.com "{r}" "{l}"',
+        lambda r, l: f'site:naukri.com/job-listings "{r}" "{l}"',
+        lambda r, l: f'site:linkedin.com/jobs/view "{r}" "{l}"',
+        lambda r, l: f'site:wellfound.com/jobs "{r}" "{l}"',
+        lambda r, l: f'site:instahyre.com "{r}" "{l}"',
+    ]
 
-        if not safe_role:
-            continue
-
-        for location in locations:
-            safe_location = location.replace('"', " ").strip()
-
-            if not safe_location:
-                continue
-
-            queries.extend([
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    '"apply now" "job description"'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    '("job opening" OR "job posting")'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["naukri"]}'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["indeed"]}'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["wellfound"]}'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["instahyre"]}'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["linkedin"]}'
-                ),
-                (
-                    f'"{safe_role}" "{safe_location}" '
-                    f'{PLATFORM_QUERY_TARGETS["company_careers"]}'
-                ),
-            ])
-
-            if len(queries) >= MAX_QUERIES:
-                break
-
-        if len(queries) >= MAX_QUERIES:
-            break
-
-    queries = list(dict.fromkeys(queries))
-
-    if not queries:
-        raise HTTPException(
-            status_code=409,
-            detail="No valid search queries could be generated.",
+    # Ensure all roles/locations get representation before
+    # spending the remaining budget on extra strategies.
+    for role, location in combinations:
+        queries.append(
+            f'"{safe_query_value(role)}" '
+            f'"{safe_query_value(location)}" jobs hiring'
         )
 
-    return queries[:MAX_QUERIES]
+    for strategy in strategies[1:]:
+        for role, location in combinations:
+            queries.append(strategy(
+                safe_query_value(role),
+                safe_query_value(location),
+            ))
+
+    return list(dict.fromkeys(queries))[:MAX_QUERIES]
 
 
 def build_fallback_queries(profile: dict) -> list[str]:
-    roles = profile.get("target_roles") or []
-    locations = profile.get("preferred_locations") or []
+    roles = profile_values(profile, "target_roles")
+    locations = profile_values(profile, "preferred_locations") or ["India"]
 
-    if isinstance(roles, str):
-        roles = [roles]
+    combinations = [
+        (role, location)
+        for role in roles
+        for location in locations
+    ]
 
-    if isinstance(locations, str):
-        locations = [locations]
-
-    if not locations:
-        locations = ["India"]
+    strategies = [
+        lambda r, l: f'"{r}" "{l}" backend engineer hiring apply',
+        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
+        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
+        lambda r, l: f'site:jobs.ashbyhq.com "{r}" "{l}"',
+        lambda r, l: f'site:naukri.com/job-listings "{r}" "{l}"',
+        lambda r, l: f'site:linkedin.com/jobs/view "{r}" "{l}"',
+    ]
 
     queries = []
 
-    for role in roles:
-        role = str(role).replace('"', " ").strip()
-
-        if not role:
-            continue
-
-        for location in locations:
-            location = str(location).replace('"', " ").strip()
-
-            if not location:
-                continue
-
-            queries.extend([
-                f'site:linkedin.com/jobs/view "{role}" "{location}"',
-                f'site:naukri.com/job-listings "{role}" "{location}"',
-                f'site:indeed.co.in/viewjob "{role}" "{location}"',
-                f'site:wellfound.com/jobs "{role}" "{location}"',
-                f'site:instahyre.com/job "{role}" "{location}"',
-                (
-                    f'"{role}" "{location}" '
-                    '("careers" OR "job opening") '
-                    '("apply" OR "job description")'
-                ),
-            ])
-
-            if len(queries) >= MAX_FALLBACK_QUERIES:
-                break
-
-        if len(queries) >= MAX_FALLBACK_QUERIES:
-            break
+    for strategy in strategies:
+        for role, location in combinations:
+            queries.append(strategy(
+                safe_query_value(role),
+                safe_query_value(location),
+            ))
 
     return list(dict.fromkeys(queries))[:MAX_FALLBACK_QUERIES]
 
 
 # =========================================================
-# SEARXNG SEARCH
+# SEARXNG
 # =========================================================
 
 async def search_searxng(
@@ -771,6 +593,8 @@ async def search_searxng(
     engines: str | None = None,
 ) -> dict:
     async with semaphore:
+        mode = "engine_specific" if engines else "normal"
+
         try:
             params = {
                 "q": query,
@@ -787,100 +611,314 @@ async def search_searxng(
                 f"{SEARXNG_URL}/search",
                 params=params,
             )
-
             response.raise_for_status()
 
             payload = response.json()
 
             if not isinstance(payload, dict):
-                raise ValueError("SearXNG returned an invalid response.")
+                raise ValueError("Invalid SearXNG response.")
 
             results = payload.get("results", [])
 
             if not isinstance(results, list):
-                raise ValueError(
-                    "SearXNG returned an invalid results collection."
-                )
+                raise ValueError("Invalid SearXNG results collection.")
 
-            result_engines = set()
+            engines_found = sorted({
+                str(item.get("engine"))
+                for item in results
+                if isinstance(item, dict) and item.get("engine")
+            })
 
-            for result in results:
-                if not isinstance(result, dict):
-                    continue
-
-                engine = result.get("engine")
-
-                if isinstance(engine, str) and engine.strip():
-                    result_engines.add(engine.strip())
-
-            unresponsive_engines = payload.get(
-                "unresponsive_engines",
-                [],
-            )
-
-            if not isinstance(unresponsive_engines, list):
-                unresponsive_engines = []
+            unresponsive = payload.get("unresponsive_engines", [])
 
             return {
                 "success": True,
                 "query": query,
                 "results": results,
                 "number_of_results": payload.get("number_of_results"),
-                "result_engines": sorted(result_engines),
-                "unresponsive_engines": unresponsive_engines,
+                "result_engines": engines_found,
+                "unresponsive_engines": unresponsive if isinstance(unresponsive, list) else [],
                 "error": None,
-                "search_mode": "engine_specific" if engines else "normal",
+                "search_mode": mode,
             }
 
         except httpx.TimeoutException:
-            logger.warning("SearXNG search timed out: %s", query)
-
-            return {
-                "success": False,
-                "query": query,
-                "results": [],
-                "number_of_results": None,
-                "result_engines": [],
-                "unresponsive_engines": [],
-                "error": "Search request timed out.",
-                "search_mode": "engine_specific" if engines else "normal",
-            }
+            error = "Search request timed out."
 
         except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "SearXNG HTTP error: status=%s query=%s",
-                exc.response.status_code,
-                query,
-            )
-
-            return {
-                "success": False,
-                "query": query,
-                "results": [],
-                "number_of_results": None,
-                "result_engines": [],
-                "unresponsive_engines": [],
-                "error": f"SearXNG returned HTTP {exc.response.status_code}.",
-                "search_mode": "engine_specific" if engines else "normal",
-            }
+            error = f"SearXNG returned HTTP {exc.response.status_code}."
 
         except (httpx.HTTPError, ValueError) as exc:
-            logger.exception("SearXNG request failed: %s", query)
+            error = str(exc)
 
-            return {
-                "success": False,
-                "query": query,
-                "results": [],
-                "number_of_results": None,
-                "result_engines": [],
-                "unresponsive_engines": [],
-                "error": str(exc),
-                "search_mode": "engine_specific" if engines else "normal",
-            }
+        logger.warning("SearXNG failed: query=%s error=%s", query, error)
+
+        return {
+            "success": False,
+            "query": query,
+            "results": [],
+            "number_of_results": None,
+            "result_engines": [],
+            "unresponsive_engines": [],
+            "error": error,
+            "search_mode": mode,
+        }
 
 
 # =========================================================
-# RESULT EXTRACTION
+# ATS BOARD DISCOVERY
+# =========================================================
+
+def extract_ats_board(url: str) -> tuple[str, str] | None:
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        parts = [part for part in parsed.path.split("/") if part]
+
+        if host in ATS_HOSTS["greenhouse"]:
+            if len(parts) >= 2 and parts[0] in {"jobs", "boards"}:
+                return "greenhouse", parts[1]
+
+        if host == "jobs.lever.co" and len(parts) >= 1:
+            return "lever", parts[0]
+
+        if host == "jobs.ashbyhq.com" and len(parts) >= 1:
+            return "ashby", parts[0]
+
+    except (ValueError, TypeError):
+        return None
+
+    return None
+
+
+def job_matches_profile(
+    title: str,
+    location: str,
+    profile: dict,
+) -> bool:
+    roles = profile_values(profile, "target_roles")
+    locations = profile_values(profile, "preferred_locations")
+
+    title_lower = title.lower()
+    location_lower = location.lower()
+
+    role_match = any(
+        any(
+            token in title_lower
+            for token in role.lower().split()
+            if len(token) > 2
+        )
+        for role in roles
+    )
+
+    if not role_match:
+        return False
+
+    if not locations:
+        return True
+
+    # India is accepted as a broad fallback.
+    return any(
+        loc.lower() in location_lower
+        or location_lower in loc.lower()
+        or loc.lower() == "india"
+        for loc in locations
+    )
+
+
+async def fetch_ats_board(
+    client: httpx.AsyncClient,
+    provider: str,
+    board: str,
+) -> list[dict]:
+    try:
+        if provider == "greenhouse":
+            url = (
+                "https://boards-api.greenhouse.io/v1/boards/"
+                f"{board}/jobs"
+            )
+            params = {"content": "true"}
+
+        elif provider == "lever":
+            url = f"https://api.lever.co/v0/postings/{board}"
+            params = {"mode": "json"}
+
+        elif provider == "ashby":
+            url = (
+                "https://api.ashbyhq.com/posting-api/job-board/"
+                f"{board}"
+            )
+            params = {"includeCompensation": "true"}
+
+        else:
+            return []
+
+        response = await client.get(url, params=params)
+        response.raise_for_status()
+        data = response.json()
+
+        if provider == "greenhouse":
+            jobs = data.get("jobs", []) if isinstance(data, dict) else []
+
+        elif provider == "lever":
+            jobs = data if isinstance(data, list) else []
+
+        else:
+            jobs = (
+                data.get("jobs", [])
+                if isinstance(data, dict)
+                else []
+            )
+
+        return jobs[:MAX_ATS_JOBS_PER_BOARD] if isinstance(jobs, list) else []
+
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning(
+            "ATS board request failed: provider=%s board=%s error=%s",
+            provider,
+            board,
+            exc,
+        )
+        return []
+
+
+def normalize_ats_job(
+    provider: str,
+    item: dict,
+) -> dict | None:
+    if provider == "greenhouse":
+        title = item.get("title")
+        url = item.get("absolute_url")
+        location_data = item.get("location") or {}
+        location = location_data.get("name") if isinstance(location_data, dict) else None
+        posted = item.get("updated_at")
+        description = item.get("content") or ""
+
+    elif provider == "lever":
+        title = item.get("text")
+        url = item.get("hostedUrl")
+        categories = item.get("categories") or {}
+        location = categories.get("location") if isinstance(categories, dict) else None
+        posted = item.get("createdAt")
+        description = item.get("descriptionPlain") or item.get("description") or ""
+
+    else:
+        title = item.get("title")
+        url = item.get("jobUrl") or item.get("applyUrl")
+        location = item.get("location")
+        posted = item.get("publishedAt")
+        description = item.get("descriptionPlain") or item.get("description") or ""
+
+    if not isinstance(title, str) or not title.strip():
+        return None
+
+    if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+        return None
+
+    parsed_date = parse_posted_date(posted)
+
+    return {
+        "title": title.strip(),
+        "company": None,
+        "location": location if isinstance(location, str) else None,
+        "description": re.sub(r"<[^>]+>", " ", str(description))[:5000],
+        "url": url,
+        "source": provider,
+        "posted_at": parsed_date.isoformat() if parsed_date else None,
+        "date_status": "verified" if parsed_date else "unverified",
+        "date_source": "ats_api" if parsed_date else None,
+        "discovered_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+async def discover_ats_jobs(
+    client: httpx.AsyncClient,
+    search_responses: list[dict],
+    profile: dict,
+    posted_after: date,
+    posted_before: date,
+) -> tuple[list[dict], dict]:
+    boards: set[tuple[str, str]] = set()
+
+    for response in search_responses:
+        for result in response.get("results", []):
+            if not isinstance(result, dict):
+                continue
+
+            url = result.get("url")
+
+            if isinstance(url, str):
+                board = extract_ats_board(url)
+                if board:
+                    boards.add(board)
+
+    boards = set(list(boards)[:MAX_ATS_BOARDS])
+
+    diagnostics = {
+        "ats_boards_discovered": len(boards),
+        "ats_boards_attempted": 0,
+        "ats_boards_succeeded": 0,
+        "ats_jobs_retrieved": 0,
+        "ats_jobs_matching_profile": 0,
+    }
+
+    if not boards:
+        return [], diagnostics
+
+    semaphore = asyncio.Semaphore(3)
+
+    async def fetch_one(provider: str, board: str):
+        async with semaphore:
+            jobs = await fetch_ats_board(client, provider, board)
+            return provider, board, jobs
+
+    responses = await asyncio.gather(*[
+        fetch_one(provider, board)
+        for provider, board in boards
+    ])
+
+    output = []
+
+    for provider, board, items in responses:
+        diagnostics["ats_boards_attempted"] += 1
+
+        if items:
+            diagnostics["ats_boards_succeeded"] += 1
+
+        diagnostics["ats_jobs_retrieved"] += len(items)
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+
+            job = normalize_ats_job(provider, item)
+
+            if not job:
+                continue
+
+            if not job_matches_profile(
+                job["title"],
+                job.get("location") or "",
+                profile,
+            ):
+                continue
+
+            diagnostics["ats_jobs_matching_profile"] += 1
+
+            posted = parse_posted_date(job["posted_at"])
+
+            if posted is not None and not (
+                posted_after <= posted <= posted_before
+            ):
+                continue
+
+            output.append(job)
+
+    return output, diagnostics
+
+
+# =========================================================
+# RESULT NORMALIZATION
 # =========================================================
 
 def extract_company_name(result: dict) -> str | None:
@@ -888,10 +926,8 @@ def extract_company_name(result: dict) -> str | None:
 
     if isinstance(metadata, dict):
         for field in (
-            "company",
-            "company_name",
-            "organization",
-            "employer",
+            "company", "company_name",
+            "organization", "employer",
         ):
             value = metadata.get(field)
 
@@ -904,9 +940,8 @@ def extract_company_name(result: dict) -> str | None:
         match = re.search(
             r"\s+(?:at|@)\s+(.+?)(?:\s+\|\s+|\s+-\s+LinkedIn)?$",
             title,
-            re.IGNORECASE,
+            re.I,
         )
-
         if match:
             return match.group(1).strip()
 
@@ -917,11 +952,7 @@ def extract_location(result: dict) -> str | None:
     metadata = result.get("metadata")
 
     if isinstance(metadata, dict):
-        for field in (
-            "location",
-            "job_location",
-            "work_location",
-        ):
+        for field in ("location", "job_location", "work_location"):
             value = metadata.get(field)
 
             if isinstance(value, str) and value.strip():
@@ -935,11 +966,10 @@ def normalize_result(result: dict) -> dict | None:
         return None
 
     url = result.get("url")
+    title = result.get("title")
 
     if not isinstance(url, str) or not is_job_listing_url(url):
         return None
-
-    title = result.get("title") or ""
 
     if not isinstance(title, str) or not title.strip():
         return None
@@ -949,72 +979,45 @@ def normalize_result(result: dict) -> dict | None:
     except ValueError:
         return None
 
-    posted_date, date_source = extract_posted_date(result)
-
+    posted, date_source = extract_posted_date(result)
     description = result.get("content") or ""
-
-    if not isinstance(description, str):
-        description = ""
 
     return {
         "title": title.strip(),
         "company": extract_company_name(result),
         "location": extract_location(result),
-        "description": description.strip(),
+        "description": str(description).strip(),
         "url": normalized_url,
         "source": identify_job_source(url),
-        "posted_at": posted_date.isoformat() if posted_date else None,
-        "date_status": "verified" if posted_date else "unverified",
+        "posted_at": posted.isoformat() if posted else None,
+        "date_status": "verified" if posted else "unverified",
         "date_source": date_source,
         "discovered_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
 # =========================================================
-# DIAGNOSTICS HELPERS
+# DIAGNOSTICS
 # =========================================================
 
-def extract_engine_name(engine: Any) -> str | None:
-    if isinstance(engine, str):
-        return engine.strip() or None
-
-    if isinstance(engine, dict):
-        name = engine.get("name") or engine.get("engine")
-
-        if isinstance(name, str):
-            return name.strip() or None
-
-    if isinstance(engine, (list, tuple)) and engine:
-        return extract_engine_name(engine[0])
-
-    return None
-
-
 def add_rejected_result(
-    rejected_results: list,
-    rejection_reasons: dict,
+    diagnostics: dict,
     result: Any,
     reason: str,
     query: str,
 ) -> None:
-    rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
+    reasons = diagnostics["rejection_reasons"]
+    reasons[reason] = reasons.get(reason, 0) + 1
 
-    if len(rejected_results) >= MAX_REJECTED_DIAGNOSTICS:
+    if len(diagnostics["rejected_results"]) >= MAX_REJECTED_DIAGNOSTICS:
         return
 
     if not isinstance(result, dict):
-        rejected_results.append({
-            "title": None,
-            "url": None,
-            "source": "unknown",
-            "reason": reason,
-            "query": query,
-        })
-        return
+        result = {}
 
     url = result.get("url")
 
-    rejected_results.append({
+    diagnostics["rejected_results"].append({
         "title": result.get("title"),
         "url": url if isinstance(url, str) else None,
         "source": identify_job_source(url) if isinstance(url, str) else "unknown",
@@ -1023,219 +1026,187 @@ def add_rejected_result(
     })
 
 
-def collect_engine_diagnostics(
-    search_response: dict,
-    responsive_engines: set,
-    unresponsive_engines: set,
+def add_raw_sample(
+    diagnostics: dict,
+    result: dict,
+    query: str,
 ) -> None:
-    for engine in search_response.get("result_engines", []):
-        name = extract_engine_name(engine)
+    if len(diagnostics["raw_result_samples"]) >= MAX_RAW_SAMPLES:
+        return
 
-        if name:
-            responsive_engines.add(name)
+    url = result.get("url")
 
-    for engine in search_response.get("unresponsive_engines", []):
-        name = extract_engine_name(engine)
+    diagnostics["raw_result_samples"].append({
+        "title": str(result.get("title") or "")[:250],
+        "url": str(url or "")[:1000],
+        "engine": result.get("engine"),
+        "query": query,
+        "source": identify_job_source(url) if isinstance(url, str) else "unknown",
+    })
 
-        if name:
-            unresponsive_engines.add(name)
 
+def collect_engine_diagnostics(
+    response: dict,
+    diagnostics: dict,
+) -> None:
+    diagnostics["responsive_engines"].update(
+        response.get("result_engines", [])
+    )
 
-# =========================================================
-# RESULT PROCESSING
-# =========================================================
+    for engine in response.get("unresponsive_engines", []):
+        if isinstance(engine, str):
+            diagnostics["unresponsive_engines"].add(engine)
+        elif isinstance(engine, dict):
+            name = engine.get("name") or engine.get("engine")
+            if name:
+                diagnostics["unresponsive_engines"].add(str(name))
+
 
 def process_search_responses(
-    search_responses: list[dict],
+    responses: list[dict],
     posted_after: date,
     posted_before: date,
     results_by_url: dict,
     diagnostics: dict,
+    is_fallback: bool = False,
 ) -> None:
-    for search_response in search_responses:
-        if not search_response["success"]:
-            diagnostics["failed_queries"].append({
-                "query": search_response["query"],
-                "error": search_response["error"],
-                "search_mode": search_response.get("search_mode"),
-            })
+    for response in responses:
+        query = response["query"]
+        mode = response.get("search_mode")
 
+        if not response["success"]:
+            diagnostics["failed_queries"].append({
+                "query": query,
+                "error": response["error"],
+                "search_mode": mode,
+            })
             diagnostics["query_diagnostics"].append({
-                "query": search_response["query"],
+                "query": query,
                 "success": False,
                 "raw_results": 0,
                 "job_listing_urls": 0,
                 "accepted": 0,
-                "search_mode": search_response.get("search_mode"),
+                "search_mode": mode,
             })
             continue
 
         diagnostics["queries_succeeded"] += 1
 
-        raw_results = search_response["results"][:MAX_RESULTS_PER_QUERY]
-        diagnostics["raw_results_found"] += len(raw_results)
+        raw = response["results"][:MAX_RESULTS_PER_QUERY]
+        diagnostics["raw_results_found"] += len(raw)
 
-        collect_engine_diagnostics(
-            search_response,
-            diagnostics["responsive_engines"],
-            diagnostics["unresponsive_engines"],
-        )
+        if is_fallback:
+            diagnostics["fallback_requests_succeeded"] += 1
 
-        query_job_urls = 0
-        query_accepted = 0
+            if raw:
+                diagnostics["fallback_requests_with_results"] += 1
 
-        for raw_result in raw_results:
-            if not isinstance(raw_result, dict):
+        collect_engine_diagnostics(response, diagnostics)
+
+        valid_urls = 0
+        accepted = 0
+
+        for item in raw:
+            if not isinstance(item, dict):
                 diagnostics["invalid_structure_results"] += 1
-
                 add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
-                    "invalid_result_structure",
-                    search_response["query"],
+                    diagnostics, item,
+                    "invalid_result_structure", query,
                 )
                 continue
 
-            url = raw_result.get("url")
+            add_raw_sample(diagnostics, item, query)
+
+            url = item.get("url")
 
             if not isinstance(url, str) or not url.strip():
                 diagnostics["missing_url_results"] += 1
-
                 add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
-                    "missing_url",
-                    search_response["query"],
+                    diagnostics, item, "missing_url", query,
                 )
                 continue
 
             if not is_job_listing_url(url):
                 diagnostics["non_job_results"] += 1
-
-                reason = get_url_rejection_reason(url)
-
                 add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
-                    reason,
-                    search_response["query"],
+                    diagnostics,
+                    item,
+                    get_url_rejection_reason(url),
+                    query,
                 )
                 continue
 
-            query_job_urls += 1
+            valid_urls += 1
 
-            title = raw_result.get("title")
-
-            if not isinstance(title, str) or not title.strip():
-                diagnostics["missing_title_results"] += 1
-
-                add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
-                    "missing_title",
-                    search_response["query"],
-                )
-                continue
-
-            job = normalize_result(raw_result)
+            job = normalize_result(item)
 
             if not job:
                 diagnostics["invalid_structure_results"] += 1
-
                 add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
-                    "normalization_failed",
-                    search_response["query"],
+                    diagnostics, item,
+                    "normalization_failed", query,
                 )
                 continue
 
             normalized_url = job["url"]
-            source = job["source"]
-
-            if source == "linkedin":
-                diagnostics["linkedin_domain_results"] += 1
-                diagnostics["linkedin_job_urls_found"] += 1
-                diagnostics["linkedin_results_found"] += 1
 
             if normalized_url in results_by_url:
                 diagnostics["duplicate_results"] += 1
                 continue
 
-            posted_at = parse_posted_date(job["posted_at"])
+            posted = parse_posted_date(job["posted_at"])
 
-            if posted_at is None:
-                job["date_status"] = "unverified"
+            if posted is None:
                 diagnostics["unverified_date_results"] += 1
-
-            elif not (posted_after <= posted_at <= posted_before):
+            elif not (posted_after <= posted <= posted_before):
                 diagnostics["outside_date_range"] += 1
-
                 add_rejected_result(
-                    diagnostics["rejected_results"],
-                    diagnostics["rejection_reasons"],
-                    raw_result,
+                    diagnostics,
+                    item,
                     "verified_publication_date_outside_requested_range",
-                    search_response["query"],
+                    query,
                 )
                 continue
-
             else:
-                job["date_status"] = "verified"
                 diagnostics["verified_date_matches"] += 1
 
             results_by_url[normalized_url] = job
 
+            source = job["source"]
             diagnostics["accepted_by_source"][source] = (
                 diagnostics["accepted_by_source"].get(source, 0) + 1
             )
 
-            query_accepted += 1
+            accepted += 1
+
+        if is_fallback and valid_urls:
+            diagnostics["fallback_requests_with_valid_job_urls"] += 1
+
+        if is_fallback and accepted:
+            diagnostics["fallback_requests_with_relevant_jobs"] += 1
 
         diagnostics["query_diagnostics"].append({
-            "query": search_response["query"],
+            "query": query,
             "success": True,
-            "raw_results": len(raw_results),
-            "job_listing_urls": query_job_urls,
-            "accepted": query_accepted,
-            "number_of_results": search_response.get("number_of_results"),
-            "search_mode": search_response.get("search_mode"),
-            "responsive_engines": search_response.get("result_engines", []),
+            "raw_results": len(raw),
+            "job_listing_urls": valid_urls,
+            "accepted": accepted,
+            "number_of_results": response.get("number_of_results"),
+            "search_mode": mode,
+            "responsive_engines": response.get("result_engines", []),
         })
 
 
 # =========================================================
-# JOB DISCOVERY
+# DISCOVERY
 # =========================================================
 
-async def discover_jobs(
-    profile: dict,
-    posted_after: date,
-    posted_before: date,
-) -> dict:
-    if posted_after > posted_before:
-        raise HTTPException(
-            status_code=422,
-            detail="Start date cannot be after end date.",
-        )
-
-    queries = build_search_queries(profile)
-
-    semaphore = asyncio.Semaphore(MAX_CONCURRENT_SEARCHES)
-
-    diagnostics = {
+def create_diagnostics() -> dict:
+    return {
         "queries_attempted": 0,
         "queries_succeeded": 0,
         "queries_failed": 0,
         "raw_results_found": 0,
-        "linkedin_domain_results": 0,
-        "linkedin_job_urls_found": 0,
-        "linkedin_results_found": 0,
         "jobs_returned": 0,
         "accepted_by_source": {},
         "verified_date_matches": 0,
@@ -1244,8 +1215,6 @@ async def discover_jobs(
         "outside_date_range": 0,
         "missing_url_results": 0,
         "non_job_results": 0,
-        "non_linkedin_results": 0,
-        "non_job_linkedin_results": 0,
         "missing_title_results": 0,
         "invalid_structure_results": 0,
         "duplicate_results": 0,
@@ -1257,90 +1226,26 @@ async def discover_jobs(
         "rejected_results": [],
         "rejected_results_count": 0,
         "rejection_reasons": {},
+        "raw_result_samples": [],
         "fallback_searches_attempted": 0,
         "fallback_searches_succeeded": 0,
+        "fallback_requests_succeeded": 0,
+        "fallback_requests_with_results": 0,
+        "fallback_requests_with_valid_job_urls": 0,
+        "fallback_requests_with_relevant_jobs": 0,
+        "ats_boards_discovered": 0,
+        "ats_boards_attempted": 0,
+        "ats_boards_succeeded": 0,
+        "ats_jobs_retrieved": 0,
+        "ats_jobs_matching_profile": 0,
     }
 
-    results_by_url = {}
-    fallback_searches_used = False
 
-    async with httpx.AsyncClient(
-        timeout=SEARCH_TIMEOUT,
-        follow_redirects=True,
-        headers={"User-Agent": USER_AGENT},
-    ) as client:
-
-        # -------------------------------------------------
-        # Primary targeted searches
-        # -------------------------------------------------
-
-        diagnostics["queries_attempted"] += len(queries)
-
-        primary_responses = await asyncio.gather(*[
-            search_searxng(client, query, semaphore)
-            for query in queries
-        ])
-
-        process_search_responses(
-            primary_responses,
-            posted_after,
-            posted_before,
-            results_by_url,
-            diagnostics,
-        )
-
-        # -------------------------------------------------
-        # Fallback strategy
-        #
-        # If primary queries returned no valid jobs, use
-        # targeted Bing-only searches. This avoids relying
-        # on engines currently timing out or rate-limiting.
-        # -------------------------------------------------
-
-        if not results_by_url:
-            fallback_searches_used = True
-            fallback_queries = build_fallback_queries(profile)
-
-            diagnostics["fallback_searches_attempted"] = len(
-                fallback_queries
-            )
-            diagnostics["queries_attempted"] += len(fallback_queries)
-
-            fallback_responses = await asyncio.gather(*[
-                search_searxng(
-                    client,
-                    query,
-                    semaphore,
-                    engines="bing",
-                )
-                for query in fallback_queries
-            ])
-
-            before_success = diagnostics["queries_succeeded"]
-
-            process_search_responses(
-                fallback_responses,
-                posted_after,
-                posted_before,
-                results_by_url,
-                diagnostics,
-            )
-
-            diagnostics["fallback_searches_succeeded"] = (
-                diagnostics["queries_succeeded"] - before_success
-            )
-
-    # -----------------------------------------------------
-    # Final diagnostics
-    # -----------------------------------------------------
-
+def finalize_diagnostics(diagnostics: dict) -> None:
     diagnostics["queries_failed"] = len(diagnostics["failed_queries"])
+
     diagnostics["missing_publication_dates"] = (
         diagnostics["unverified_date_results"]
-    )
-
-    diagnostics["non_linkedin_results"] = (
-        diagnostics["non_job_results"]
     )
 
     diagnostics["invalid_results"] = (
@@ -1363,112 +1268,197 @@ async def discover_jobs(
         diagnostics["unresponsive_engines"]
     )
 
-    successful_queries = diagnostics["queries_succeeded"]
 
-    if successful_queries == 0:
+async def discover_jobs(
+    profile: dict,
+    posted_after: date,
+    posted_before: date,
+) -> dict:
+    if posted_after > posted_before:
+        raise HTTPException(
+            status_code=422,
+            detail="Start date cannot be after end date.",
+        )
+
+    queries = build_search_queries(profile)
+    fallback_queries = build_fallback_queries(profile)
+
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_SEARCHES)
+    diagnostics = create_diagnostics()
+    results_by_url = {}
+
+    async with httpx.AsyncClient(
+        timeout=SEARCH_TIMEOUT,
+        follow_redirects=True,
+        headers={"User-Agent": USER_AGENT},
+    ) as client:
+
+        # Primary multi-engine discovery.
+        diagnostics["queries_attempted"] += len(queries)
+
+        primary = await asyncio.gather(*[
+            search_searxng(client, query, semaphore)
+            for query in queries
+        ])
+
+        process_search_responses(
+            primary,
+            posted_after,
+            posted_before,
+            results_by_url,
+            diagnostics,
+        )
+
+        # ATS board discovery uses search results, not generic
+        # ATS landing pages as job postings.
+        ats_jobs, ats_diagnostics = await discover_ats_jobs(
+            client,
+            primary,
+            profile,
+            posted_after,
+            posted_before,
+        )
+
+        diagnostics.update(ats_diagnostics)
+
+        for job in ats_jobs:
+            try:
+                key = normalize_url(job["url"])
+            except ValueError:
+                key = job["url"]
+
+            if key in results_by_url:
+                continue
+
+            posted = parse_posted_date(job["posted_at"])
+
+            if posted is None:
+                diagnostics["unverified_date_results"] += 1
+            elif not (posted_after <= posted <= posted_before):
+                diagnostics["outside_date_range"] += 1
+                continue
+            else:
+                diagnostics["verified_date_matches"] += 1
+
+            results_by_url[key] = job
+
+            source = job["source"]
+            diagnostics["accepted_by_source"][source] = (
+                diagnostics["accepted_by_source"].get(source, 0) + 1
+            )
+
+        # Fallback only when primary + ATS produce no usable jobs.
+        fallback_used = not results_by_url
+
+        if fallback_used and fallback_queries:
+            diagnostics["fallback_searches_attempted"] = len(
+                fallback_queries
+            )
+            diagnostics["queries_attempted"] += len(fallback_queries)
+
+            fallback = await asyncio.gather(*[
+                search_searxng(
+                    client,
+                    query,
+                    semaphore,
+                    engines="bing",
+                )
+                for query in fallback_queries
+            ])
+
+            before = diagnostics["queries_succeeded"]
+
+            process_search_responses(
+                fallback,
+                posted_after,
+                posted_before,
+                results_by_url,
+                diagnostics,
+                is_fallback=True,
+            )
+
+            diagnostics["fallback_searches_succeeded"] = (
+                diagnostics["queries_succeeded"] - before
+            )
+
+    finalize_diagnostics(diagnostics)
+
+    if diagnostics["queries_succeeded"] == 0:
         raise HTTPException(
             status_code=502,
             detail={
-                "message": (
-                    "Job discovery is temporarily unavailable. "
-                    "All search requests failed."
-                ),
+                "message": "All JobPilot search requests failed.",
                 "failed_queries": diagnostics["failed_queries"],
                 "diagnostics": diagnostics,
             },
         )
 
-    # -----------------------------------------------------
-    # Sort jobs
-    # -----------------------------------------------------
-
     jobs = list(results_by_url.values())
 
-    verified_jobs = [
+    verified = [
         job for job in jobs
         if job["date_status"] == "verified"
     ]
 
-    unverified_jobs = [
+    unverified = [
         job for job in jobs
         if job["date_status"] == "unverified"
     ]
 
-    verified_jobs.sort(
+    verified.sort(
         key=lambda job: job["posted_at"],
         reverse=True,
     )
 
-    jobs = verified_jobs + unverified_jobs
-
+    jobs = verified + unverified
     diagnostics["jobs_returned"] = len(jobs)
-
-    # -----------------------------------------------------
-    # Warnings
-    # -----------------------------------------------------
 
     warnings = []
 
     if diagnostics["queries_failed"]:
         warnings.append(
-            "Some search queries failed. Results may be incomplete."
+            "Some search requests failed. Results may be incomplete."
         )
 
     if diagnostics["unresponsive_engines"]:
         warnings.append(
-            "Some SearXNG search engines did not respond. "
-            "Results may be incomplete."
+            "Some search engines did not respond."
         )
 
-    if fallback_searches_used:
+    if fallback_used:
         warnings.append(
-            "The primary search returned no valid job postings. "
-            "A targeted Bing fallback search was attempted."
+            "Primary search produced no validated jobs. "
+            "A Bing fallback was attempted."
         )
 
     if not jobs and diagnostics["raw_results_found"]:
         warnings.append(
-            "Search results were found, but none passed job URL "
-            "validation. Review rejected_results and rejection_reasons."
+            "Search returned pages, but none passed strict job URL validation."
         )
 
     if diagnostics["unverified_date_results"]:
         warnings.append(
-            "Some jobs did not include a verifiable publication date. "
-            "They are included but are not confirmed to fall within "
-            "your selected date range."
+            "Some jobs have no verifiable publication date and are not "
+            "confirmed to fall within the requested date range."
         )
 
     if diagnostics["outside_date_range"]:
         warnings.append(
-            "Some results with verified publication dates were "
-            "excluded because they fell outside your selected range."
+            "Some jobs were excluded because their verified publication "
+            "dates fell outside the requested range."
         )
 
-    # -----------------------------------------------------
-    # Logging
-    # -----------------------------------------------------
-
     logger.info(
-        (
-            "JobPilot discovery: attempted=%s succeeded=%s failed=%s "
-            "raw=%s returned=%s sources=%s rejected=%s "
-            "fallback=%s engines=%s"
-        ),
+        "JobPilot: attempted=%s succeeded=%s raw=%s jobs=%s "
+        "sources=%s engines=%s fallback=%s",
         diagnostics["queries_attempted"],
         diagnostics["queries_succeeded"],
-        diagnostics["queries_failed"],
         diagnostics["raw_results_found"],
         len(jobs),
         diagnostics["accepted_by_source"],
-        diagnostics["rejection_reasons"],
-        fallback_searches_used,
         diagnostics["responsive_engines"],
+        fallback_used,
     )
-
-    # -----------------------------------------------------
-    # Response
-    # -----------------------------------------------------
 
     return {
         "success": True,

@@ -24,20 +24,20 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------
-# Existing FastAPI backend environment
+# FastAPI backend
 # ---------------------------------------------------------
 
 COPY requirements.txt /app/requirements.txt
 
 RUN python -m venv /opt/backend-venv \
     && /opt/backend-venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/backend-venv/bin/pip install --no-cache-dir -r requirements.txt
+    && /opt/backend-venv/bin/pip install --no-cache-dir -r /app/requirements.txt
 
 # ---------------------------------------------------------
-# Independent SearXNG environment
+# SearXNG
 # ---------------------------------------------------------
 
-ARG SEARXNG_REF=master
+ARG SEARXNG_REF=2026.12.6-410179429
 
 RUN python -m venv /opt/searxng-venv \
     && /opt/searxng-venv/bin/pip install --no-cache-dir --upgrade \
@@ -47,7 +47,8 @@ RUN python -m venv /opt/searxng-venv \
         msgspec \
         typing-extensions \
         pybind11 \
-    && git clone --depth 1 \
+    && git clone \
+        --depth 1 \
         --branch "${SEARXNG_REF}" \
         https://github.com/searxng/searxng.git \
         /opt/searxng-source \

@@ -1,4 +1,9 @@
-use_default_settings: true
+use_default_settings:
+  engines:
+    remove:
+      - ahmia
+      - torch
+      - wikipedia
 
 general:
   debug: false
@@ -7,7 +12,7 @@ general:
 
 search:
   safe_search: 0
-  autocomplete: "duckduckgo"
+  autocomplete: ""
   formats:
     - html
     - json
@@ -18,15 +23,21 @@ server:
   image_proxy: false
 
 outgoing:
-  request_timeout: 10.0
-  max_request_timeout: 15.0
+  request_timeout: 12.0
+  max_request_timeout: 20.0
 
 engines:
-  - name: duckduckgo
+  - name: bing
+    engine: bing
     disabled: false
+    timeout: 12.0
 
   - name: brave
+    engine: brave
     disabled: false
+    timeout: 12.0
 
-  - name: bing
+  - name: duckduckgo
+    engine: duckduckgo
     disabled: false
+    timeout: 12.0
