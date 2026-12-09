@@ -24,7 +24,7 @@ from app.api.MW.jobpilot.models.schemas import (
 
 from app.api.MW.jobpilot.models.career_schemas import CareerProfile
 
-from MW.AI_VIDEO_PLATFORM.backend.app.api.MW.jobpilot.services.career_service import (
+from app.api.MW.jobpilot.services.career_service import (
     get_career_profile,
     save_career_profile,
 )
