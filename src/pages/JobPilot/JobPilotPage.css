@@ -794,6 +794,8 @@
   border: 1px solid #3c5a31;
   background: #1b301b;
   color: #c7f36b;
+      display: flex;
+    gap: 8px;
 }
 
 .jp-discovery-list {
