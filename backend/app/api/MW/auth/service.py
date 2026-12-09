@@ -4,14 +4,16 @@ import time
 from hashlib import sha256
 from secrets import token_urlsafe
 from uuid import UUID
-
 import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from matplotlib.pylab import Callable
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from MW.AI_VIDEO_PLATFORM.backend.app.api.MW.auth.constant import ROLE_HIERARCHY, ROLE_INHERITANCE, ROLE_PERMISSIONS
+from MW.AI_VIDEO_PLATFORM.backend.app.db.session import get_db
 from app.core.config import get_settings
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -281,3 +283,141 @@ def exchange_device_login(db: Session, request_id: UUID, request_secret: str) ->
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(status_code=503, detail="Could not complete sign-in.") from exc
+
+
+def get_current_user_context(
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        row = db.execute(
+            text("""
+                SELECT user_roles
+                FROM public.profiles
+                WHERE id = :user_id
+                LIMIT 1
+            """),
+            {
+                "user_id": str(user["id"]),
+            },
+        ).mappings().first()
+
+    except SQLAlchemyError as exc:
+
+        db.rollback()
+
+        logger.exception(
+            "Failed to retrieve user authorization context."
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not verify user permissions.",
+        ) from exc
+
+    if not row:
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User profile is not available.",
+        )
+
+    role = row["user_roles"]
+
+    if role not in ROLE_HIERARCHY:
+
+        logger.error(
+            "Invalid application role configured for user %s",
+            user["id"],
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid user authorization role.",
+        )
+
+    user_permissions = ROLE_PERMISSIONS[role]
+
+    return {
+        **user,
+
+        "user_roles": role,
+
+        "effective_roles": ROLE_INHERITANCE[role],
+
+        "permissions": user_permissions,
+    }
+
+
+# ============================================================
+# ROLE-BASED AUTHORIZATION
+# ============================================================
+
+def require_roles(*required_roles: str) -> Callable:
+
+    if not required_roles:
+        raise ValueError(
+            "At least one role must be specified."
+        )
+
+    invalid_roles = set(required_roles) - set(ROLE_HIERARCHY)
+
+    if invalid_roles:
+        raise ValueError(
+            f"Invalid roles specified: {invalid_roles}"
+        )
+
+    def role_checker(
+        user: dict = Depends(get_current_user_context),
+    ) -> dict:
+
+        effective_roles = user["effective_roles"]
+
+        authorized = any(
+            role in effective_roles
+            for role in required_roles
+        )
+
+        if not authorized:
+
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this resource.",
+            )
+
+        return user
+
+    return role_checker
+
+
+# ============================================================
+# PERMISSION-BASED AUTHORIZATION
+# ============================================================
+
+def require_permissions(*required_permissions: str) -> Callable:
+
+    if not required_permissions:
+        raise ValueError(
+            "At least one permission must be specified."
+        )
+
+    def permission_checker(
+        user: dict = Depends(get_current_user_context),
+    ) -> dict:
+
+        user_permissions = user["permissions"]
+
+        authorized = set(required_permissions).issubset(
+            user_permissions
+        )
+
+        if not authorized:
+
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have the required permissions.",
+            )
+
+        return user
+
+    return permission_checker
