@@ -9,7 +9,6 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     HRFlowable,
-    KeepTogether,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -674,9 +673,7 @@ def generate_resume_pdf(
                 Spacer(1, 4)
             )
 
-            story.append(
-                KeepTogether(block)
-            )
+            story.extend(block)
 
     # --------------------------------------------------
     # Projects
@@ -787,9 +784,7 @@ def generate_resume_pdf(
                 Spacer(1, 3)
             )
 
-            story.append(
-                KeepTogether(block)
-            )
+            story.extend(block)
 
     # --------------------------------------------------
     # Education

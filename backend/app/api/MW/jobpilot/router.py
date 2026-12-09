@@ -101,12 +101,18 @@ router = APIRouter(
 
 async def execute_llm(operation):
     """
-    Execute an LLM operation and translate provider errors
+    Execute an AI operation and translate provider errors
     into safe HTTP responses.
+
+    Existing HTTPExceptions are preserved so that service
+    validation errors retain their original status codes.
     """
 
     try:
         return await operation()
+
+    except HTTPException:
+        raise
 
     except LLMConfigurationError as exc:
         logger.error(
@@ -146,7 +152,10 @@ async def execute_llm(operation):
 
         raise HTTPException(
             status_code=502,
-            detail="The AI provider returned data in an unexpected format.",
+            detail=(
+                "The AI provider returned data "
+                "in an unexpected format."
+            ),
         ) from exc
 
     except ValueError as exc:
@@ -164,7 +173,6 @@ async def execute_llm(operation):
             status_code=500,
             detail="An unexpected AI processing error occurred.",
         ) from exc
-
 
 # =========================================================
 # CAREER PROFILE RESOLUTION
