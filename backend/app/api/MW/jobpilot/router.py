@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import require_permissions
 
-from app.api.MW.jobpilot.schemas import (
+from app.api.MW.jobpilot.models.schemas import (
     CandidateJobRequest,
     EmailClassificationRequest,
     JobDescriptionRequest,
