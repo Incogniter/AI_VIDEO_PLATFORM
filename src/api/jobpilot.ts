@@ -1,89 +1,54 @@
 import { apiClient } from "./client";
 
-export type JobPilotResume = {
+export interface OriginalResume {
   id: string;
   original_filename: string;
   mime_type: string;
   size_bytes: number;
   storage_path: string;
   created_at: string;
-  updated_at?: string;
+  updated_at: string;
   signed_url: string | null;
-};
-
-export type TailoredResume = {
-  id: string;
-  company_name: string;
-  job_id: string;
-  storage_path: string;
-  original_filename: string;
-  size_bytes: number;
-  created_at: string;
-  signed_url: string | null;
-};
-
-// GET ORIGINAL RESUME
-
-export async function getOriginalResume(): Promise<JobPilotResume | null> {
-  const { data } = await apiClient.get<{
-    resume: JobPilotResume | null;
-  }>("/jobpilot/resume");
-
-  return data.resume;
 }
 
-// UPLOAD ORIGINAL RESUME
+interface OriginalResumeResponse {
+  resume: OriginalResume | null;
+}
+
+interface UploadResumeResponse {
+  resume: OriginalResume;
+}
+
+export async function getOriginalResume(): Promise<OriginalResume | null> {
+  const response =
+    await apiClient.get<OriginalResumeResponse>("/jobpilot/resume");
+
+  return response.data.resume;
+}
 
 export async function uploadOriginalResume(
   file: File,
-): Promise<JobPilotResume> {
-  const form = new FormData();
+  onProgress?: (progress: number) => void,
+): Promise<OriginalResume> {
+  const formData = new FormData();
 
-  form.append("file", file);
+  formData.append("file", file);
 
-  const { data } = await apiClient.post<{
-    resume: JobPilotResume;
-  }>("/jobpilot/resume", form, {
-    timeout: 90000,
-  });
+  const response = await apiClient.post<UploadResumeResponse>(
+    "/jobpilot/resume",
+    formData,
+    {
+      onUploadProgress: (event) => {
+        if (!event.total || !onProgress) return;
 
-  return data.resume;
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      },
+    },
+  );
+
+  return response.data.resume;
 }
-
-// DELETE ORIGINAL RESUME
 
 export async function deleteOriginalResume(): Promise<void> {
   await apiClient.delete("/jobpilot/resume");
-}
-
-// GET TAILORED RESUMES
-
-export async function getTailoredResumes(): Promise<TailoredResume[]> {
-  const { data } = await apiClient.get<{
-    resumes: TailoredResume[];
-  }>("/jobpilot/resumes/tailored");
-
-  return data.resumes;
-}
-
-// UPLOAD TAILORED RESUME
-
-export async function uploadTailoredResume(
-  file: File,
-  companyName: string,
-  jobId: string,
-): Promise<TailoredResume> {
-  const form = new FormData();
-
-  form.append("file", file);
-  form.append("company_name", companyName);
-  form.append("job_id", jobId);
-
-  const { data } = await apiClient.post<{
-    resume: TailoredResume;
-  }>("/jobpilot/resumes/tailored", form, {
-    timeout: 90000,
-  });
-
-  return data.resume;
 }
