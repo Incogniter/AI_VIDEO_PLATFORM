@@ -1,12 +1,22 @@
 import { apiClient } from './client'
 import { API_ROUTES } from '../constants/app'
 
+export type UserRole = "user" | "admin" | "super_admin";
+
+export type Permission =
+  | "synapse:access"
+  | "jobpilot:access"
+  | "jobpilot:manage"
+  | "rbac:manage";
+
 export type BackendUser = {
-  id: string
-  email: string | null
-  phone: string | null
-  user_metadata: Record<string, unknown>
-}
+  id: string;
+  email: string | null;
+  phone: string | null;
+  user_metadata: Record<string, unknown>;
+  user_roles: UserRole;
+  permissions: Permission[];
+};
 
 export type DeviceLoginRequest = {
   request_id: string

@@ -5,6 +5,7 @@ export const APP_ROUTES = {
   inbox: '/inbox',
   profile: '/you',
   mobileVerify: '/auth/mobile-verify',
+  jobPilot: '/jobpilot',
 } as const
 
 export const APP_BRAND = 'streamline'

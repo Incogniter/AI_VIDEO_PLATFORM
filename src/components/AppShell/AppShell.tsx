@@ -18,6 +18,7 @@ import {
   Search,
   UserRound,
   X,
+  BriefcaseBusiness,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getSearchSuggestions } from "../../api/profiles";
@@ -42,6 +43,11 @@ const links: {
   { label: "Explore", to: APP_ROUTES.explore, icon: Compass },
   { label: "Upload", icon: Plus },
   { label: "Inbox", to: APP_ROUTES.inbox, icon: MessageCircle },
+  {
+    label: "Portal",
+    to: APP_ROUTES.jobPilot,
+    icon: BriefcaseBusiness,
+  },
   { label: "You", to: APP_ROUTES.profile, icon: UserRound },
 ];
 
@@ -52,8 +58,10 @@ export default function AppShell() {
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const navigate = useNavigate();
 
-  const { user } = useAuth();
+const { user, backendUser } = useAuth();
   const { requestAuth } = useAuthDialog();
+  const canAccessJobPilot =
+    backendUser?.permissions.includes("jobpilot:access") ?? false;
   useChatRealtime(user?.id);
   const conversationsQuery = useConversations(Boolean(user));
 
@@ -296,7 +304,16 @@ export default function AppShell() {
               Upload video <span>↗</span>
             </button>
           </div>
-
+          {canAccessJobPilot && (
+            <NavLink
+              to="/jobpilot"
+              className={({ isActive }) =>
+                `nav-item${isActive ? " active" : ""}`
+              }
+            >
+              <span>JobPilot</span>
+            </NavLink>
+          )}
           <button
             type="button"
             className="profile-row"
