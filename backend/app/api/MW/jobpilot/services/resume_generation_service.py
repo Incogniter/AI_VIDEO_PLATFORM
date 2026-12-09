@@ -1,422 +1,580 @@
-import hashlib
-import json
+import asyncio
 import logging
 import re
+
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.LLM.resume.tailor import tailor_resume
 from app.api.LLM.schemas import ExtractedJob
+from app.api.LLM.resume.tailor import tailor_resume
 
 from app.api.MW.jobpilot.services.resume_pdf_service import (
     generate_resume_pdf,
 )
 
 from app.api.MW.jobpilot.service import (
-    _upload_object,
     _delete_object,
+    _signed_url,
+    _upload_object,
 )
+
+from app.api.MW.jobpilot.services.career_service import (
+    get_career_profile,
+)
+
 
 logger = logging.getLogger(__name__)
 
+MAX_PDF_BYTES = 10 * 1024 * 1024
+STALE_PROCESSING_MINUTES = 20
 
-def _safe_company_slug(company_name: str | None) -> str:
-    value = (company_name or "company").strip().lower()
 
-    value = re.sub(
+# =========================================================
+# HELPERS
+# =========================================================
+
+def _company_slug(company_name: str) -> str:
+
+    slug = re.sub(
         r"[^a-z0-9]+",
         "-",
-        value,
+        company_name.strip().lower(),
     ).strip("-")
 
-    return (value or "company")[:80]
-
-
-def _serialize(value):
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-
-    return str(value)
+    return (slug or "company")[:80]
 
 
 def _build_extracted_job(job_record: dict) -> ExtractedJob:
-    """
-    Convert a persisted JobPilot job into the LLM job schema.
-    """
 
-    description = job_record.get("description") or ""
+    extracted_data = job_record.get("extracted_data")
 
-    if not description.strip():
-        raise HTTPException(
-            status_code=422,
-            detail="The job does not contain a description.",
-        )
+    if not isinstance(extracted_data, dict):
+        extracted_data = {}
 
-    return ExtractedJob(
-        job_title=job_record.get("job_title") or "Unknown role",
-        company_name=job_record.get("company_name"),
-        location=job_record.get("location"),
-        employment_type=job_record.get("employment_type"),
-        experience_min=job_record.get("experience_min"),
-        experience_max=job_record.get("experience_max"),
-        salary_min=job_record.get("salary_min"),
-        salary_max=job_record.get("salary_max"),
-        currency=job_record.get("currency"),
-        description=description,
-    )
+    payload = {
+        **extracted_data,
 
+        "job_title": job_record.get("job_title"),
+        "company_name": job_record.get("company_name"),
+        "location": job_record.get("location"),
+        "employment_type": job_record.get("employment_type"),
 
-def _validate_tailored_content(
-    tailored_content: dict,
-    career_profile: dict,
-) -> dict:
-    """
-    Keep AI-generated content constrained to the supported schema.
+        "experience_min": job_record.get("experience_min"),
+        "experience_max": job_record.get("experience_max"),
 
-    Employment history, dates, projects and education remain
-    sourced from the Career Profile.
-    """
+        "salary_min": job_record.get("salary_min"),
+        "salary_max": job_record.get("salary_max"),
 
-    if not isinstance(tailored_content, dict):
-        raise ValueError(
-            "Invalid tailored resume content."
-        )
-
-    profile_skills = career_profile.get("skills") or []
-
-    if not isinstance(profile_skills, list):
-        profile_skills = []
-
-    tools = career_profile.get(
-        "tools_and_technologies"
-    ) or []
-
-    if isinstance(tools, list):
-        profile_skills.extend(tools)
-
-    allowed_skills = {
-        str(skill).strip().casefold(): str(skill).strip()
-        for skill in profile_skills
-        if isinstance(skill, str) and skill.strip()
+        "currency": job_record.get("currency"),
+        "description": job_record.get("description"),
     }
 
-    requested_skills = tailored_content.get(
-        "technical_skills",
-        [],
+    return ExtractedJob.model_validate(payload)
+
+
+def _profile_version_path(
+    user_id: str,
+    job_id: str,
+    company_name: str,
+) -> str:
+
+    company_slug = _company_slug(company_name)
+
+    generation_id = uuid4().hex
+
+    return (
+        f"Resume/{user_id}/Companies/"
+        f"{company_slug}/{job_id}/"
+        f"{generation_id}/resume.pdf"
     )
 
-    if not isinstance(requested_skills, list):
-        requested_skills = []
 
-    verified_skills = []
-    seen = set()
-
-    for skill in requested_skills:
-        if not isinstance(skill, str):
-            continue
-
-        canonical = allowed_skills.get(
-            skill.strip().casefold()
-        )
-
-        if not canonical:
-            continue
-
-        if canonical.casefold() in seen:
-            continue
-
-        verified_skills.append(canonical)
-        seen.add(canonical.casefold())
+def _serialize_resume(row: dict) -> dict:
 
     return {
-        "professional_summary": str(
-            tailored_content.get("professional_summary") or ""
-        ).strip(),
-
-        "technical_skills": verified_skills,
-
-        "experience_bullets": (
-            tailored_content.get("experience_bullets") or []
+        "id": str(row["id"]),
+        "company_name": row["company_name"],
+        "job_id": row.get("job_id"),
+        "job_uuid": (
+            str(row["job_uuid"])
+            if row.get("job_uuid")
+            else None
         ),
-
-        "project_bullets": (
-            tailored_content.get("project_bullets") or []
-        ),
-
-        "certifications": (
-            tailored_content.get("certifications") or []
-        ),
-
-        "keywords_added": (
-            tailored_content.get("keywords_added") or []
-        ),
-
-        "changes_summary": (
-            tailored_content.get("changes_summary") or []
-        ),
+        "match_score": row.get("match_score"),
+        "tailored_content": row.get("tailored_content"),
+        "changes_summary": row.get("changes_summary"),
+        "status": row["status"],
+        "storage_path": row["storage_path"],
+        "original_filename": row["original_filename"],
+        "size_bytes": row["size_bytes"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
     }
 
 
-def _get_existing_resume(
+def _mark_tailoring_failed(
     db: Session,
     user_id: str,
-    job_uuid: str,
-):
-    return db.execute(
-        text("""
-            SELECT
-                id,
-                storage_path,
-                status,
-                match_score,
-                created_at,
-                updated_at
-            FROM jobpilot.tailored_resumes
-            WHERE user_id = :user_id
-              AND job_uuid = :job_uuid
-              AND status IN ('draft', 'completed')
-            ORDER BY updated_at DESC
-            LIMIT 1
-        """),
-        {
-            "user_id": user_id,
-            "job_uuid": job_uuid,
-        },
-    ).mappings().first()
-
-
-async def generate_tailored_resume(
-    db: Session,
-    user_id: str,
-    job_record: dict,
-    career_profile: dict,
-    match_score: int,
-    profile_updated_at,
-    force: bool = False,
-):
-    """
-    Generate and persist a tailored resume for an owned job.
-
-    Workflow:
-      1. Validate job and candidate data.
-      2. Check for an existing tailored resume.
-      3. Generate tailored content with Gemini.
-      4. Generate an ATS-friendly PDF.
-      5. Upload the PDF to private Supabase Storage.
-      6. Save tailored resume metadata.
-      7. Update user_jobs.tailoring_status.
-
-    The generated resume is saved as a draft.
-    """
-
-    if not 0 <= match_score <= 100:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid job match score.",
-        )
-
-    job_uuid = str(
-        job_record.get("job_id")
-        or job_record.get("id")
-        or ""
-    )
-
-    if not job_uuid:
-        raise HTTPException(
-            status_code=422,
-            detail="The persisted job ID is missing.",
-        )
-
-    if not career_profile:
-        raise HTTPException(
-            status_code=409,
-            detail="Complete your Career Profile first.",
-        )
-
-    # Verify ownership before generating anything.
-    owned_job = db.execute(
-        text("""
-            SELECT
-                uj.job_id,
-                uj.match_score,
-                uj.match_profile_updated_at,
-                j.job_title,
-                j.company_name,
-                j.description,
-                j.location,
-                j.employment_type,
-                j.experience_min,
-                j.experience_max,
-                j.salary_min,
-                j.salary_max,
-                j.currency
-            FROM jobpilot.user_jobs uj
-            JOIN jobpilot.jobs j
-                ON j.id = uj.job_id
-            WHERE uj.user_id = :user_id
-              AND uj.job_id = :job_uuid
-            LIMIT 1
-        """),
-        {
-            "user_id": user_id,
-            "job_uuid": job_uuid,
-        },
-    ).mappings().first()
-
-    if not owned_job:
-        raise HTTPException(
-            status_code=404,
-            detail="Job not found in your discovered jobs.",
-        )
-
-    job_record = dict(owned_job)
-
-    job = _build_extracted_job(job_record)
-
-    existing = _get_existing_resume(
-        db,
-        user_id,
-        job_uuid,
-    )
-
-    if existing and not force:
-        return {
-            "success": True,
-            "generated": False,
-            "cached": True,
-            "message": "A tailored resume already exists for this job.",
-            "resume_id": str(existing["id"]),
-            "status": existing["status"],
-            "match_score": existing["match_score"],
-        }
-
-    # --------------------------------------------------
-    # Mark tailoring as processing
-    # --------------------------------------------------
+    job_id: str,
+) -> None:
 
     try:
+
+        db.rollback()
+
         db.execute(
             text("""
                 UPDATE jobpilot.user_jobs
-                SET tailoring_status = 'processing',
+                SET
+                    tailoring_status = 'failed',
                     updated_at = NOW()
-                WHERE user_id = :user_id
-                  AND job_id = :job_uuid
+                WHERE
+                    user_id = :user_id
+                    AND job_id = :job_id
             """),
             {
                 "user_id": user_id,
-                "job_uuid": job_uuid,
+                "job_id": job_id,
             },
         )
 
         db.commit()
 
-    except SQLAlchemyError as exc:
+    except SQLAlchemyError:
+
         db.rollback()
 
         logger.exception(
-            "Could not mark resume generation as processing."
+            "Could not update failed resume generation status."
+        )
+
+
+# =========================================================
+# RESUME GENERATION
+# =========================================================
+
+async def generate_tailored_resume(
+    db: Session,
+    user_id: str,
+    job_id: str,
+    match_threshold: int = 70,
+    force: bool = False,
+) -> dict:
+    """
+    Generate a job-specific resume.
+
+    Requirements:
+    - User must own the discovered job.
+    - Job must have a current matching result.
+    - Match must meet the configured threshold.
+    - Career Profile must exist.
+    - Concurrent generation for the same job is prevented.
+
+    Existing generated resumes are reused when the Career Profile
+    version has not changed, unless force=True.
+    """
+
+    try:
+        job_id = str(UUID(job_id))
+        user_id = str(UUID(user_id))
+
+    except ValueError as exc:
+
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid user or job ID.",
+        ) from exc
+
+    claimed = False
+    uploaded_path = None
+
+    old_storage_path = None
+
+    # -----------------------------------------------------
+    # 1. Lock the user's job and verify ownership
+    # -----------------------------------------------------
+
+    try:
+
+        job_record = db.execute(
+            text("""
+                SELECT
+                    j.*,
+
+                    uj.match_score,
+                    uj.match_result,
+                    uj.match_profile_updated_at,
+                    uj.tailoring_status,
+                    uj.updated_at AS user_job_updated_at,
+
+                    (
+                        uj.tailoring_status = 'processing'
+                        AND uj.updated_at >
+                            NOW() - INTERVAL '20 minutes'
+                    ) AS processing_is_recent
+
+                FROM jobpilot.jobs j
+
+                INNER JOIN jobpilot.user_jobs uj
+                    ON uj.job_id = j.id
+
+                WHERE
+                    j.id = :job_id
+                    AND uj.user_id = :user_id
+
+                FOR UPDATE OF uj
+            """),
+            {
+                "job_id": job_id,
+                "user_id": user_id,
+            },
+        ).mappings().first()
+
+        if not job_record:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Job not found in your discovered jobs.",
+            )
+
+        job_record = dict(job_record)
+
+        # -------------------------------------------------
+        # 2. Retrieve the saved Career Profile
+        # -------------------------------------------------
+
+        career_record = get_career_profile(
+            db,
+            user_id,
+        )
+
+        if not career_record:
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Complete your Career Profile "
+                    "before generating a tailored resume."
+                ),
+            )
+
+        career_profile = career_record.get("profile")
+
+        profile_updated_at = career_record.get("updated_at")
+
+        if (
+            not isinstance(career_profile, dict)
+            or not career_profile
+            or not profile_updated_at
+        ):
+
+            raise HTTPException(
+                status_code=409,
+                detail="Your Career Profile is incomplete.",
+            )
+
+        # -------------------------------------------------
+        # 3. Validate the matching result
+        # -------------------------------------------------
+
+        match_result = job_record.get("match_result")
+
+        if not isinstance(match_result, dict) or not match_result:
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Run job matching before generating "
+                    "a tailored resume."
+                ),
+            )
+
+        match_score = job_record.get("match_score")
+
+        if match_score is None:
+
+            raise HTTPException(
+                status_code=409,
+                detail="Job matching has not been completed.",
+            )
+
+        match_score = int(match_score)
+
+        if (
+            job_record.get("match_profile_updated_at")
+            != profile_updated_at
+        ):
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Your Career Profile has changed since "
+                    "the last job match. Recalculate the "
+                    "job match before tailoring your resume."
+                ),
+            )
+
+        recommendation = match_result.get(
+            "recommendation"
+        )
+
+        eligible = (
+            match_score >= match_threshold
+            and recommendation in (
+                "strong_match",
+                "good_match",
+            )
+        )
+
+        if not eligible:
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This job does not meet the resume "
+                    f"tailoring threshold of {match_threshold}."
+                ),
+            )
+
+        # -------------------------------------------------
+        # 4. Check for an existing tailored resume
+        # -------------------------------------------------
+
+        existing = db.execute(
+            text("""
+                SELECT *
+                FROM jobpilot.tailored_resumes
+                WHERE
+                    user_id = :user_id
+                    AND job_uuid = :job_id
+                LIMIT 1
+            """),
+            {
+                "user_id": user_id,
+                "job_id": job_id,
+            },
+        ).mappings().first()
+
+        if existing:
+            existing = dict(existing)
+
+            old_storage_path = existing.get(
+                "storage_path"
+            )
+
+            is_current = (
+                existing.get("career_profile_updated_at")
+                == profile_updated_at
+            )
+
+            if (
+                not force
+                and is_current
+                and existing.get("status") in (
+                    "draft",
+                    "completed",
+                )
+            ):
+
+                db.commit()
+
+                result = _serialize_resume(existing)
+
+                result["signed_url"] = await asyncio.to_thread(
+                    _signed_url,
+                    result["storage_path"],
+                )
+
+                result["cached"] = True
+
+                return result
+
+        # -------------------------------------------------
+        # 5. Prevent concurrent generation
+        # -------------------------------------------------
+
+        if (
+            job_record.get("processing_is_recent")
+            and job_record.get("tailoring_status") == "processing"
+        ):
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Resume generation is already running "
+                    "for this job."
+                ),
+            )
+
+        db.execute(
+            text("""
+                UPDATE jobpilot.user_jobs
+                SET
+                    tailoring_status = 'processing',
+                    updated_at = NOW()
+                WHERE
+                    user_id = :user_id
+                    AND job_id = :job_id
+            """),
+            {
+                "user_id": user_id,
+                "job_id": job_id,
+            },
+        )
+
+        db.commit()
+
+        claimed = True
+
+    except HTTPException:
+
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+
+        db.rollback()
+
+        logger.exception(
+            "Could not initialize resume generation."
         )
 
         raise HTTPException(
             status_code=503,
-            detail="Could not start resume generation.",
+            detail="Could not initialize resume generation.",
         ) from exc
 
-    storage_path = None
-    uploaded = False
+    # =====================================================
+    # AI AND PDF GENERATION
+    # =====================================================
 
     try:
-        # --------------------------------------------------
-        # Generate tailored content
-        # --------------------------------------------------
 
-        ai_result = await tailor_resume(
+        # -------------------------------------------------
+        # 6. Validate job data
+        # -------------------------------------------------
+
+        extracted_job = _build_extracted_job(
+            job_record
+        )
+
+        if not extracted_job.description:
+
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "The job description is missing. "
+                    "Import a job with its complete description."
+                ),
+            )
+
+        # -------------------------------------------------
+        # 7. Generate tailored content with Gemini
+        # -------------------------------------------------
+
+        tailored_content = await tailor_resume(
             candidate_profile=career_profile,
-            job=job,
+            job=extracted_job,
         )
 
-        if hasattr(ai_result, "model_dump"):
-            ai_content = ai_result.model_dump()
+        tailored_data = tailored_content.model_dump(
+            mode="json",
+        )
 
-        else:
-            ai_content = ai_result
+        # -------------------------------------------------
+        # 8. Generate PDF
+        # -------------------------------------------------
 
-        tailored_content = _validate_tailored_content(
-            ai_content,
+        company_name = (
+            job_record.get("company_name")
+            or "Unknown Company"
+        )
+
+        pdf_bytes = await asyncio.to_thread(
+            generate_resume_pdf,
             career_profile,
+            tailored_data,
+            {
+                "job_title": job_record.get("job_title"),
+                "company_name": company_name,
+            },
         )
 
-        if not tailored_content["professional_summary"]:
+        if not pdf_bytes or not pdf_bytes.startswith(b"%PDF-"):
+
             raise ValueError(
-                "AI did not generate a professional summary."
+                "Generated resume is not a valid PDF."
             )
 
-        # --------------------------------------------------
-        # Generate PDF
-        # --------------------------------------------------
+        if len(pdf_bytes) > MAX_PDF_BYTES:
 
-        pdf_bytes = generate_resume_pdf(
-            career_profile=career_profile,
-            tailored_content=tailored_content,
-            job=job_record,
-        )
-
-        if not pdf_bytes:
-            raise RuntimeError(
-                "PDF generation returned empty content."
-            )
-
-        if len(pdf_bytes) > 10 * 1024 * 1024:
             raise ValueError(
                 "Generated resume exceeds the 10 MB limit."
             )
 
-        # --------------------------------------------------
-        # Generate unique storage path
-        # --------------------------------------------------
+        # -------------------------------------------------
+        # 9. Upload PDF to private Supabase Storage
+        # -------------------------------------------------
 
-        profile_version = _serialize(
-            profile_updated_at
+        storage_path = _profile_version_path(
+            user_id,
+            job_id,
+            company_name,
         )
 
-        version_hash = hashlib.sha256(
-            profile_version.encode("utf-8")
-        ).hexdigest()[:12]
-
-        generation_id = str(uuid4())
-
-        company_slug = _safe_company_slug(
-            job_record.get("company_name")
-        )
-
-        storage_path = (
-            f"Resume/{user_id}/Companies/"
-            f"{company_slug}/{job_uuid}/"
-            f"{version_hash}/{generation_id}.pdf"
-        )
-
-        # --------------------------------------------------
-        # Upload PDF
-        # --------------------------------------------------
-
-        _upload_object(
+        await asyncio.to_thread(
+            _upload_object,
             storage_path,
             pdf_bytes,
         )
 
-        uploaded = True
+        uploaded_path = storage_path
 
-        # --------------------------------------------------
-        # Persist metadata
-        # --------------------------------------------------
+        # -------------------------------------------------
+        # 10. Persist metadata
+        # -------------------------------------------------
 
-        original = db.execute(
+        changes_summary = tailored_data.get(
+            "changes_summary",
+            [],
+        )
+
+        if not isinstance(changes_summary, list):
+            changes_summary = []
+
+        # Keep the Career Profile version stable during
+        # the final database write.
+        current_profile = db.execute(
+            text("""
+                SELECT updated_at
+                FROM jobpilot.career_profiles
+                WHERE user_id = :user_id
+                FOR SHARE
+            """),
+            {
+                "user_id": user_id,
+            },
+        ).mappings().first()
+
+        if (
+            not current_profile
+            or current_profile["updated_at"] != profile_updated_at
+        ):
+
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Your Career Profile changed while the "
+                    "resume was being generated. Please retry."
+                ),
+            )
+
+        original_resume = db.execute(
             text("""
                 SELECT id
                 FROM jobpilot.resumes
@@ -428,9 +586,10 @@ async def generate_tailored_resume(
             },
         ).mappings().first()
 
-        changes_summary = tailored_content.get(
-            "changes_summary",
-            [],
+        original_resume_id = (
+            original_resume["id"]
+            if original_resume
+            else None
         )
 
         row = db.execute(
@@ -444,6 +603,7 @@ async def generate_tailored_resume(
                     match_score,
                     tailored_content,
                     changes_summary,
+                    career_profile_updated_at,
                     status,
                     storage_path,
                     original_filename,
@@ -459,128 +619,146 @@ async def generate_tailored_resume(
                     :match_score,
                     CAST(:tailored_content AS JSONB),
                     CAST(:changes_summary AS JSONB),
+                    :profile_updated_at,
                     'draft',
                     :storage_path,
                     :filename,
                     :size_bytes,
                     NOW()
                 )
-                RETURNING
-                    id,
-                    company_name,
-                    job_id,
-                    job_uuid,
-                    match_score,
-                    status,
-                    storage_path,
-                    original_filename,
-                    size_bytes,
-                    created_at
+
+                ON CONFLICT (user_id, job_uuid)
+                WHERE job_uuid IS NOT NULL
+
+                DO UPDATE SET
+                    original_resume_id = EXCLUDED.original_resume_id,
+                    company_name = EXCLUDED.company_name,
+                    job_id = EXCLUDED.job_id,
+                    match_score = EXCLUDED.match_score,
+                    tailored_content = EXCLUDED.tailored_content,
+                    changes_summary = EXCLUDED.changes_summary,
+                    career_profile_updated_at =
+                        EXCLUDED.career_profile_updated_at,
+                    status = 'draft',
+                    storage_path = EXCLUDED.storage_path,
+                    original_filename = EXCLUDED.original_filename,
+                    size_bytes = EXCLUDED.size_bytes,
+                    updated_at = NOW()
+
+                RETURNING *
             """),
             {
                 "user_id": user_id,
-                "original_resume_id": (
-                    original["id"] if original else None
-                ),
-                "company_name": (
-                    job_record.get("company_name") or "Unknown"
-                ),
-                "job_id": job_uuid,
-                "job_uuid": job_uuid,
+                "original_resume_id": original_resume_id,
+                "company_name": company_name,
+                "job_id": job_id,
+                "job_uuid": job_id,
                 "match_score": match_score,
-                "tailored_content": json.dumps(
-                    tailored_content
+                "tailored_content": __import__("json").dumps(
+                    tailored_data
                 ),
-                "changes_summary": json.dumps(
+                "changes_summary": __import__("json").dumps(
                     changes_summary
                 ),
+                "profile_updated_at": profile_updated_at,
                 "storage_path": storage_path,
-                "filename": (
-                    f"{company_slug}-tailored-resume.pdf"
-                ),
+                "filename": "tailored-resume.pdf",
                 "size_bytes": len(pdf_bytes),
             },
         ).mappings().one()
 
+        # Update the user's job generation status.
         db.execute(
             text("""
                 UPDATE jobpilot.user_jobs
-                SET tailoring_status = 'completed',
+                SET
+                    tailoring_status = 'completed',
                     updated_at = NOW()
-                WHERE user_id = :user_id
-                  AND job_id = :job_uuid
+                WHERE
+                    user_id = :user_id
+                    AND job_id = :job_id
             """),
             {
                 "user_id": user_id,
-                "job_uuid": job_uuid,
+                "job_id": job_id,
             },
         )
 
         db.commit()
 
-        return {
-            "success": True,
-            "generated": True,
-            "cached": False,
-            "message": "Tailored resume generated successfully.",
-            "resume": {
-                "id": str(row["id"]),
-                "company_name": row["company_name"],
-                "job_id": row["job_id"],
-                "job_uuid": str(row["job_uuid"]),
-                "match_score": row["match_score"],
-                "status": row["status"],
-                "storage_path": row["storage_path"],
-                "original_filename": row["original_filename"],
-                "size_bytes": row["size_bytes"],
-                "created_at": _serialize(row["created_at"]),
-            },
-        }
+        # -------------------------------------------------
+        # 11. Remove previous PDF after successful update
+        # -------------------------------------------------
 
-    except Exception as exc:
-        db.rollback()
+        if (
+            old_storage_path
+            and old_storage_path != storage_path
+        ):
 
-        if uploaded and storage_path:
             try:
-                _delete_object(storage_path)
 
-            except Exception:
-                logger.exception(
-                    "Could not clean up failed resume upload."
+                await asyncio.to_thread(
+                    _delete_object,
+                    old_storage_path,
                 )
 
-        try:
-            db.execute(
-                text("""
-                    UPDATE jobpilot.user_jobs
-                    SET tailoring_status = 'failed',
-                        updated_at = NOW()
-                    WHERE user_id = :user_id
-                      AND job_id = :job_uuid
-                """),
-                {
-                    "user_id": user_id,
-                    "job_uuid": job_uuid,
-                },
-            )
+            except Exception:
 
-            db.commit()
+                logger.exception(
+                    "Old tailored resume cleanup failed: %s",
+                    old_storage_path,
+                )
 
-        except SQLAlchemyError:
-            db.rollback()
+        # -------------------------------------------------
+        # 12. Return generated resume
+        # -------------------------------------------------
 
-            logger.exception(
-                "Could not update failed tailoring status."
-            )
-
-        logger.exception(
-            "JobPilot resume generation failed."
+        result = _serialize_resume(
+            dict(row)
         )
 
-        if isinstance(exc, HTTPException):
-            raise
+        result["signed_url"] = await asyncio.to_thread(
+            _signed_url,
+            storage_path,
+        )
 
-        raise HTTPException(
-            status_code=500,
-            detail="Could not generate the tailored resume.",
-        ) from exc
+        result["cached"] = False
+
+        return result
+
+    except Exception:
+
+        logger.exception(
+            "Tailored resume generation failed for job %s",
+            job_id,
+        )
+
+        db.rollback()
+
+        # Remove only the newly generated object.
+        # The previous successful resume remains untouched.
+        if uploaded_path:
+
+            try:
+
+                await asyncio.to_thread(
+                    _delete_object,
+                    uploaded_path,
+                )
+
+            except Exception:
+
+                logger.exception(
+                    "Failed to clean up generated PDF: %s",
+                    uploaded_path,
+                )
+
+        if claimed:
+
+            _mark_tailoring_failed(
+                db,
+                user_id,
+                job_id,
+            )
+
+        raise

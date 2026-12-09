@@ -11,6 +11,7 @@ from fastapi import (
 )
 import os
 from uuid import UUID
+from app.api.MW.jobpilot.services.resume_generation_service import generate_tailored_resume
 from app.api.LLM.schemas import ExtractedJob
 from app.api.MW.jobpilot.services.job_matching_service import (
     save_job_match,
@@ -820,4 +821,31 @@ def update_career_profile(
         "success": True,
         "message": "Career profile saved successfully.",
         "profile": profile,
+    }
+# =========================================================
+# AUTOMATIC TAILORED RESUME GENERATION
+# =========================================================
+
+@router.post("/jobs/{job_id}/tailor")
+async def generate_job_tailored_resume(
+    job_id: str,
+    force: bool = Query(default=False),
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    result = await execute_llm(
+        lambda: generate_tailored_resume(
+            db=db,
+            user_id=str(user["id"]),
+            job_id=job_id,
+            match_threshold=get_auto_tailor_threshold(),
+            force=force,
+        )
+    )
+
+    return {
+        "success": True,
+        "resume": result,
     }
