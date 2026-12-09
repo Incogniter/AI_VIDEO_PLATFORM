@@ -18,6 +18,7 @@ import {
   Search,
   UserRound,
   X,
+  BriefcaseBusiness,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getSearchSuggestions } from "../../api/profiles";
@@ -42,6 +43,11 @@ const links: {
   { label: "Explore", to: APP_ROUTES.explore, icon: Compass },
   { label: "Upload", icon: Plus },
   { label: "Inbox", to: APP_ROUTES.inbox, icon: MessageCircle },
+  {
+    label: "Portal",
+    to: APP_ROUTES.jobPilot,
+    icon: BriefcaseBusiness,
+  },
   { label: "You", to: APP_ROUTES.profile, icon: UserRound },
 ];
 
