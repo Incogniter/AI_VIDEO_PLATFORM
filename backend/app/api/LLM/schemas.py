@@ -114,6 +114,33 @@ class SkillGapResult(BaseModel):
 # RESUME TAILORING
 # =========================================================
 
+class TailoredExperience(BaseModel):
+    """
+    Tailored content associated with an existing employer
+    and role from the candidate's career profile.
+    """
+
+    company: str
+
+    role: str
+
+    bullets: list[str] = Field(
+        default_factory=list
+    )
+
+
+class TailoredProject(BaseModel):
+    """
+    Tailored content associated with an existing project.
+    """
+
+    name: str
+
+    bullets: list[str] = Field(
+        default_factory=list
+    )
+
+
 class TailoredResumeContent(BaseModel):
 
     professional_summary: str
@@ -122,11 +149,11 @@ class TailoredResumeContent(BaseModel):
         default_factory=list
     )
 
-    experience_bullets: list[str] = Field(
+    experience: list[TailoredExperience] = Field(
         default_factory=list
     )
 
-    project_bullets: list[str] = Field(
+    projects: list[TailoredProject] = Field(
         default_factory=list
     )
 
