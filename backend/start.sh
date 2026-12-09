@@ -7,13 +7,15 @@ echo "Starting JobPilot MW"
 echo "========================================"
 
 # ---------------------------------------------------------
-# Generate SearXNG secret
+# Configure SearXNG secret
 # ---------------------------------------------------------
 
-export SEARXNG_SECRET="${SEARXNG_SECRET:-$(/opt/backend-venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')}"
+export SEARXNG_SECRET="${SEARXNG_SECRET_KEY:-${SEARXNG_SECRET:-$(/opt/backend-venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')}}"
+
+echo "Configuring SearXNG..."
 
 sed -i \
-    "s/replace-this-at-startup/${SEARXNG_SECRET}/" \
+    "s|replace-this-at-startup|${SEARXNG_SECRET}|g" \
     /etc/searxng/settings.yml
 
 # ---------------------------------------------------------
@@ -81,7 +83,7 @@ fi
 echo "SearXNG is ready."
 
 # ---------------------------------------------------------
-# Start existing FastAPI backend
+# Start FastAPI
 # ---------------------------------------------------------
 
 echo "Starting FastAPI..."

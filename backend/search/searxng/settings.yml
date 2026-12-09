@@ -6,7 +6,7 @@ general:
   contact_url: "https://synapse-backend-65k4.onrender.com"
 
 search:
-  safe_search: 1
+  safe_search: 0
   autocomplete: "duckduckgo"
   formats:
     - html
@@ -20,3 +20,13 @@ server:
 outgoing:
   request_timeout: 10.0
   max_request_timeout: 15.0
+
+engines:
+  - name: duckduckgo
+    disabled: false
+
+  - name: brave
+    disabled: false
+
+  - name: bing
+    disabled: false

@@ -323,11 +323,11 @@ def build_search_queries(profile: dict) -> list[str]:
     if not locations:
         locations = ["India"]
 
-    # Build role/location combinations first.
     combinations = []
 
     for role in roles:
         for location in locations:
+
             safe_role = role.replace('"', " ").strip()
             safe_location = location.replace('"', " ").strip()
 
@@ -343,10 +343,6 @@ def build_search_queries(profile: dict) -> list[str]:
         )
 
     queries = []
-
-    # Alternate between targeted and broader queries.
-    # This prevents all searches from depending on
-    # Google's/Bing's interpretation of a site restriction.
 
     for role, location in combinations:
 
@@ -379,14 +375,16 @@ async def search_searxng(
 
     async with semaphore:
         try:
+            engine_query = f"!ddg !br !bi {query}"
+
             response = await client.get(
                 f"{SEARXNG_URL}/search",
                 params={
-                    "q": query,
+                    "q": engine_query,
                     "format": "json",
                     "categories": "general",
                     "language": "en",
-                    "safesearch": 1,
+                    "safesearch": 0,
                 },
             )
 
@@ -406,6 +404,36 @@ async def search_searxng(
                     "SearXNG returned an invalid results collection."
                 )
 
+            result_engines = set()
+
+            for result in results:
+                if not isinstance(result, dict):
+                    continue
+
+                engine = result.get("engine")
+
+                if isinstance(engine, str) and engine.strip():
+                    result_engines.add(engine.strip())
+
+            unresponsive_engines = payload.get(
+                "unresponsive_engines",
+                [],
+            )
+
+            if not isinstance(unresponsive_engines, list):
+                unresponsive_engines = []
+
+            logger.info(
+                (
+                    "SearXNG query completed: "
+                    "query=%r results=%s engines=%s unresponsive=%s"
+                ),
+                query,
+                len(results),
+                sorted(result_engines),
+                unresponsive_engines,
+            )
+
             return {
                 "success": True,
                 "query": query,
@@ -413,17 +441,16 @@ async def search_searxng(
                 "number_of_results": payload.get(
                     "number_of_results"
                 ),
-                "engines": payload.get("engines", []),
-                "unresponsive_engines": payload.get(
-                    "unresponsive_engines",
-                    [],
-                ),
+                "result_engines": sorted(result_engines),
+                "unresponsive_engines": unresponsive_engines,
                 "error": None,
             }
 
         except httpx.TimeoutException:
+
             logger.warning(
-                "SearXNG search timed out."
+                "SearXNG search timed out: %s",
+                query,
             )
 
             return {
@@ -431,15 +458,17 @@ async def search_searxng(
                 "query": query,
                 "results": [],
                 "number_of_results": None,
-                "engines": [],
+                "result_engines": [],
                 "unresponsive_engines": [],
                 "error": "Search request timed out.",
             }
 
         except httpx.HTTPStatusError as exc:
+
             logger.warning(
-                "SearXNG HTTP error: %s",
+                "SearXNG HTTP error: status=%s query=%s",
                 exc.response.status_code,
+                query,
             )
 
             return {
@@ -447,7 +476,7 @@ async def search_searxng(
                 "query": query,
                 "results": [],
                 "number_of_results": None,
-                "engines": [],
+                "result_engines": [],
                 "unresponsive_engines": [],
                 "error": (
                     f"SearXNG returned HTTP "
@@ -456,8 +485,10 @@ async def search_searxng(
             }
 
         except (httpx.HTTPError, ValueError) as exc:
+
             logger.exception(
-                "SearXNG request failed."
+                "SearXNG request failed: %s",
+                query,
             )
 
             return {
@@ -465,7 +496,7 @@ async def search_searxng(
                 "query": query,
                 "results": [],
                 "number_of_results": None,
-                "engines": [],
+                "result_engines": [],
                 "unresponsive_engines": [],
                 "error": str(exc),
             }
@@ -534,13 +565,27 @@ def normalize_result(result: dict) -> dict | None:
 def extract_engine_name(engine: Any) -> str | None:
 
     if isinstance(engine, str):
-        return engine
+        return engine.strip() or None
 
     if isinstance(engine, dict):
-        name = engine.get("name")
+
+        name = (
+            engine.get("name")
+            or engine.get("engine")
+        )
 
         if isinstance(name, str):
-            return name
+            return name.strip() or None
+
+    if isinstance(engine, (list, tuple)) and engine:
+
+        first = engine[0]
+
+        if isinstance(first, str):
+            return first.strip() or None
+
+        if isinstance(first, dict):
+            return extract_engine_name(first)
 
     return None
 
@@ -567,6 +612,10 @@ async def discover_jobs(
         MAX_CONCURRENT_SEARCHES
     )
 
+    # -----------------------------------------------------
+    # Execute career searches
+    # -----------------------------------------------------
+
     async with httpx.AsyncClient(
         timeout=SEARCH_TIMEOUT,
         follow_redirects=True,
@@ -586,8 +635,33 @@ async def discover_jobs(
             ]
         )
 
+        # -------------------------------------------------
+        # Generic connectivity probe
+        # -------------------------------------------------
+
+        connectivity_probe = None
+
+        has_results = any(
+            response["results"]
+            for response in search_responses
+            if response["success"]
+        )
+
+        if not has_results:
+
+            logger.warning(
+                "JobPilot received zero results. "
+                "Running generic search probe."
+            )
+
+            connectivity_probe = await search_searxng(
+                client,
+                "software engineer jobs India",
+                semaphore,
+            )
+
     # -----------------------------------------------------
-    # Diagnostics
+    # Diagnostics initialization
     # -----------------------------------------------------
 
     successful_queries = 0
@@ -645,16 +719,23 @@ async def discover_jobs(
 
         total_raw_results += len(raw_results)
 
-        for engine in search_response.get("engines", []):
+        # Engine names from actual search results.
+        for engine in search_response.get(
+            "result_engines",
+            [],
+        ):
+
             name = extract_engine_name(engine)
 
             if name:
                 responsive_engines.add(name)
 
+        # Engines reported as unresponsive by SearXNG.
         for engine in search_response.get(
             "unresponsive_engines",
             [],
         ):
+
             name = extract_engine_name(engine)
 
             if name:
@@ -718,9 +799,13 @@ async def discover_jobs(
             # belongs to the selected date range.
 
             if posted_at is None:
+
                 unverified_date_results += 1
+
                 results_by_url[normalized_url] = job
+
                 query_accepted += 1
+
                 continue
 
             # Verified publication date:
@@ -731,11 +816,15 @@ async def discover_jobs(
                 <= posted_at
                 <= posted_before
             ):
+
                 outside_date_range += 1
+
                 continue
 
             verified_date_matches += 1
+
             results_by_url[normalized_url] = job
+
             query_accepted += 1
 
         query_diagnostics.append({
@@ -750,12 +839,39 @@ async def discover_jobs(
         })
 
     # -----------------------------------------------------
-    # All searches failed
+    # Include generic probe engine diagnostics
+    # -----------------------------------------------------
+
+    if connectivity_probe is not None:
+
+        for engine in connectivity_probe.get(
+            "result_engines",
+            [],
+        ):
+
+            name = extract_engine_name(engine)
+
+            if name:
+                responsive_engines.add(name)
+
+        for engine in connectivity_probe.get(
+            "unresponsive_engines",
+            [],
+        ):
+
+            name = extract_engine_name(engine)
+
+            if name:
+                unresponsive_engines.add(name)
+
+    # -----------------------------------------------------
+    # All career searches failed
     # -----------------------------------------------------
 
     if successful_queries == 0:
+
         logger.error(
-            "All SearXNG searches failed."
+            "All SearXNG career searches failed."
         )
 
         raise HTTPException(
@@ -766,6 +882,20 @@ async def discover_jobs(
                     "All search requests failed."
                 ),
                 "failed_queries": failed_queries,
+                "connectivity_probe": (
+                    {
+                        "success": connectivity_probe["success"],
+                        "raw_results": len(
+                            connectivity_probe["results"]
+                        ),
+                        "result_engines": (
+                            connectivity_probe["result_engines"]
+                        ),
+                        "error": connectivity_probe["error"],
+                    }
+                    if connectivity_probe is not None
+                    else None
+                ),
             },
         )
 
@@ -775,14 +905,6 @@ async def discover_jobs(
 
     jobs = list(results_by_url.values())
 
-    jobs.sort(
-        key=lambda job: (
-            job["posted_at"] is None,
-            job["posted_at"] or "",
-        ),
-    )
-
-    # Newest verified publication dates first.
     verified_jobs = [
         job for job in jobs
         if job["posted_at"] is not None
@@ -818,13 +940,29 @@ async def discover_jobs(
         )
 
     if total_raw_results == 0:
-        warnings.append(
-            "SearXNG returned no raw search results. "
-            "This is a search-engine availability or query issue, "
-            "not a publication-date filtering issue."
-        )
+
+        if (
+            connectivity_probe is not None
+            and connectivity_probe["results"]
+        ):
+
+            warnings.append(
+                "SearXNG is responding to generic searches, "
+                "but the career-specific searches returned no results. "
+                "Review search query construction and indexing."
+            )
+
+        else:
+
+            warnings.append(
+                "SearXNG returned no results for either career searches "
+                "or the generic connectivity probe. "
+                "Investigate upstream search engines, network access "
+                "and engine-level blocking."
+            )
 
     elif linkedin_job_url_results == 0:
+
         warnings.append(
             "SearXNG returned results, but none contained a valid "
             "LinkedIn job posting URL."
@@ -849,22 +987,54 @@ async def discover_jobs(
         )
 
     # -----------------------------------------------------
+    # Connectivity probe diagnostics
+    # -----------------------------------------------------
+
+    connectivity_probe_diagnostics = None
+
+    if connectivity_probe is not None:
+
+        connectivity_probe_diagnostics = {
+            "success": connectivity_probe["success"],
+            "raw_results": len(
+                connectivity_probe["results"]
+            ),
+            "result_engines": (
+                connectivity_probe["result_engines"]
+            ),
+            "unresponsive_engines": [
+                name
+                for name in (
+                    extract_engine_name(engine)
+                    for engine in connectivity_probe[
+                        "unresponsive_engines"
+                    ]
+                )
+                if name
+            ],
+            "error": connectivity_probe["error"],
+        }
+
+    # -----------------------------------------------------
     # Logging
     # -----------------------------------------------------
 
     logger.info(
         (
             "JobPilot discovery: attempted=%s succeeded=%s "
-            "raw=%s linkedin_domains=%s linkedin_job_urls=%s "
-            "returned=%s unresponsive_engines=%s"
+            "failed=%s raw=%s linkedin_domains=%s "
+            "linkedin_job_urls=%s returned=%s "
+            "responsive_engines=%s unresponsive_engines=%s"
         ),
         len(queries),
         successful_queries,
+        len(failed_queries),
         total_raw_results,
         linkedin_domain_results,
         linkedin_job_url_results,
         len(jobs),
-        len(unresponsive_engines),
+        sorted(responsive_engines),
+        sorted(unresponsive_engines),
     )
 
     # -----------------------------------------------------
@@ -874,12 +1044,16 @@ async def discover_jobs(
     return {
         "success": True,
         "total": len(jobs),
+
         "posted_after": posted_after.isoformat(),
         "posted_before": posted_before.isoformat(),
+
         "jobs": jobs,
 
         "verified_date_matches": verified_date_matches,
         "unverified_date_results": unverified_date_results,
+
+        "connectivity_probe": connectivity_probe_diagnostics,
 
         "diagnostics": {
             "queries_attempted": len(queries),
@@ -887,10 +1061,11 @@ async def discover_jobs(
             "queries_failed": len(failed_queries),
 
             "raw_results_found": total_raw_results,
+
             "linkedin_domain_results": linkedin_domain_results,
             "linkedin_job_urls_found": linkedin_job_url_results,
-
             "linkedin_results_found": linkedin_job_url_results,
+
             "jobs_returned": len(jobs),
 
             "verified_date_matches": verified_date_matches,
