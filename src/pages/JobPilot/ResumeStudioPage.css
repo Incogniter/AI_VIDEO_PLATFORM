@@ -1,9 +1,139 @@
-/* Inline PDF viewer */
+/* =========================================
+   RESUME STUDIO
+========================================= */
 
-.jp-resume-viewer-section {
-  margin-top: 24px;
+.jp-resume-page {
+  color: #f1f3ed;
 }
 
+.jp-resume-page button,
+.jp-resume-page a {
+  font-family: inherit;
+}
+
+.jp-resume-section {
+  width: 100%;
+  margin-top: 23px;
+  padding: 19px;
+  border: 1px solid #303a32;
+  border-radius: 12px;
+  background: #171d19;
+}
+
+.jp-resume-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 17px;
+}
+
+.jp-resume-section-heading > div > span {
+  color: #9aa594;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+}
+
+.jp-resume-section-heading h2 {
+  margin: 6px 0;
+  color: #f1f3ed;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.jp-resume-section-heading p {
+  margin: 0;
+  color: #9ba59a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* =========================================
+   SECURITY BANNER
+========================================= */
+
+.jp-resume-security {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px;
+  border: 1px solid #3c4d31;
+  border-radius: 11px;
+  background: linear-gradient(100deg, #c7f36b13, #171d18);
+}
+
+.jp-resume-security-icon {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #c7f36b20;
+  color: #c7f36b;
+}
+
+.jp-resume-security strong {
+  color: #edf1e9;
+  font-size: 12px;
+}
+
+.jp-resume-security p {
+  margin: 5px 0 0;
+  color: #9ba59a;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.jp-resume-private-badge {
+  margin-left: auto;
+  padding: 6px 9px;
+  border: 1px solid #394831;
+  border-radius: 20px;
+  color: #c7f36b;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* =========================================
+   ERROR
+========================================= */
+
+.jp-resume-error {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 11px 13px;
+  border: 1px solid #713e3e;
+  border-radius: 8px;
+  background: #361c1c;
+  color: #ffaaaa;
+  font-size: 11px;
+}
+
+.jp-resume-error span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jp-resume-error button {
+  border: 0;
+  background: transparent;
+  color: #c7f36b;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* =========================================
+   SECTION STATUS
+========================================= */
+
+.jp-resume-status,
 .jp-resume-viewer-label {
   display: inline-flex;
   align-items: center;
@@ -13,6 +143,259 @@
   font-weight: 800;
   white-space: nowrap;
 }
+
+.jp-resume-count {
+  color: #9ba59a;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+/* =========================================
+   UPLOAD BOX
+========================================= */
+
+.jp-resume-upload-box {
+  min-height: 235px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 27px 20px;
+  border: 1px dashed #53634c;
+  border-radius: 11px;
+  background: #111713;
+  text-align: center;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.jp-resume-upload-box:hover {
+  border-color: #c7f36b;
+  background: #c7f36b06;
+}
+
+.jp-resume-upload-icon {
+  width: 51px;
+  height: 51px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 13px;
+  border-radius: 13px;
+  background: #c7f36b18;
+  color: #c7f36b;
+}
+
+.jp-resume-upload-box h3 {
+  margin: 0 0 7px;
+  color: #f1f3ed;
+  font-size: 15px;
+}
+
+.jp-resume-upload-box > p {
+  max-width: 420px;
+  margin: 0 0 16px;
+  color: #9ba59a;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.jp-resume-upload-box .jp-primary-button {
+  min-height: 38px;
+  padding: 0 18px;
+}
+
+.jp-resume-file-hint {
+  margin-top: 12px;
+  color: #849083;
+  font-size: 9px;
+}
+
+.jp-resume-file-name {
+  margin-top: 9px;
+  color: #c7f36b;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================
+   FILE CARD
+========================================= */
+
+.jp-resume-file-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #39443b;
+  border-radius: 10px;
+  background: #111713;
+}
+
+.jp-resume-file-icon {
+  width: 45px;
+  height: 45px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #c7f36b17;
+  color: #c7f36b;
+}
+
+.jp-resume-file-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.jp-resume-file-details > strong {
+  display: block;
+  overflow: hidden;
+  color: #edf1e9;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jp-resume-file-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+  color: #9ba59a;
+  font-size: 9px;
+}
+
+.jp-resume-meta-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #849083;
+}
+
+.jp-resume-file-location {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: #c7f36b;
+  font-size: 9px;
+}
+
+.jp-resume-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.jp-resume-file-actions .jp-secondary-button {
+  min-height: 33px;
+  padding: 0 10px;
+}
+
+.jp-resume-delete-button {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #563737;
+  border-radius: 7px;
+  background: #2b1b1b;
+  color: #ef8888;
+  cursor: pointer;
+}
+
+.jp-resume-delete-button:hover {
+  background: #472424;
+}
+
+.jp-resume-delete-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================
+   PROGRESS
+========================================= */
+
+.jp-resume-progress {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 17px;
+  text-align: left;
+}
+
+.jp-resume-progress > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: #aab4a7;
+  font-size: 10px;
+}
+
+.jp-resume-progress strong {
+  color: #c7f36b;
+}
+
+.jp-resume-progress-track {
+  width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #303a32;
+}
+
+.jp-resume-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #c7f36b;
+  transition: width 0.2s ease;
+}
+
+.jp-resume-replace-progress {
+  max-width: none;
+}
+
+.jp-resume-helper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 13px;
+  color: #849083;
+  font-size: 9px;
+}
+
+/* =========================================
+   LOADING
+========================================= */
+
+.jp-resume-loading {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #aab4a7;
+  font-size: 11px;
+}
+
+.jp-resume-spin {
+  animation: jp-resume-rotate 1s linear infinite;
+}
+
+@keyframes jp-resume-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================
+   PDF VIEWER
+========================================= */
 
 .jp-resume-viewer {
   overflow: hidden;
@@ -82,7 +465,108 @@
   font-size: 11px;
 }
 
-@media (max-width: 700px) {
+/* =========================================
+   TAILORED RESUMES
+========================================= */
+
+.jp-resume-tailored-empty {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 17px;
+  border: 1px dashed #39443b;
+  border-radius: 10px;
+  background: #111713;
+}
+
+.jp-resume-tailored-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #c7f36b17;
+  color: #c7f36b;
+}
+
+.jp-resume-tailored-empty strong {
+  color: #edf1e9;
+  font-size: 11px;
+}
+
+.jp-resume-tailored-empty p {
+  margin: 5px 0 0;
+  color: #9ba59a;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.jp-resume-locked-label {
+  margin-left: auto;
+  color: #aab4a7;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+/* =========================================
+   RESPONSIVE
+========================================= */
+
+@media (max-width: 760px) {
+  .jp-resume-section {
+    margin-top: 15px;
+    padding: 13px;
+  }
+
+  .jp-resume-security {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .jp-resume-private-badge {
+    margin-left: 49px;
+  }
+
+  .jp-resume-section-heading {
+    gap: 8px;
+  }
+
+  .jp-resume-section-heading h2 {
+    font-size: 15px;
+  }
+
+  .jp-resume-section-heading p {
+    font-size: 10px;
+  }
+
+  .jp-resume-upload-box {
+    min-height: 210px;
+    padding: 20px 13px;
+  }
+
+  .jp-resume-file-card {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .jp-resume-file-details {
+    flex: 1 1 calc(100% - 60px);
+  }
+
+  .jp-resume-file-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-top: 8px;
+    border-top: 1px solid #303a32;
+  }
+
+  .jp-resume-file-actions .jp-secondary-button {
+    flex: 1;
+  }
+
   .jp-resume-pdf-frame {
     height: 65vh;
     min-height: 420px;
@@ -90,5 +574,33 @@
 
   .jp-resume-viewer-toolbar {
     padding: 8px;
+  }
+
+  .jp-resume-tailored-empty {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .jp-resume-locked-label {
+    width: 100%;
+    margin-left: 55px;
+  }
+}
+
+@media (max-width: 380px) {
+  .jp-resume-section {
+    padding: 10px;
+  }
+
+  .jp-resume-private-badge {
+    font-size: 7px;
+  }
+
+  .jp-resume-section-heading h2 {
+    font-size: 14px;
+  }
+
+  .jp-resume-pdf-frame {
+    min-height: 380px;
   }
 }

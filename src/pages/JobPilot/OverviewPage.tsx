@@ -76,7 +76,7 @@ export default function OverviewPage({ navigate }: Props) {
           <article className="jp-stat-card">
             <FileText />
             <span>Resume versions</span>
-            <strong>1</strong>
+            <strong>0</strong>
             <small>Original resume available</small>
           </article>
         </div>
