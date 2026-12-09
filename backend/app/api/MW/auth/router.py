@@ -48,14 +48,15 @@ def exchange_device_login_token(request_id: UUID, body: DeviceLoginSecretBody, d
 
 
 @router.get("/me")
-def current_user(user: dict = Depends(get_current_user_context)) -> dict:
+def current_user(
+    user: dict = Depends(get_current_user_context),
+) -> dict:
     return {
         "id": user["id"],
         "email": user.get("email"),
         "phone": user.get("phone"),
-        "user_role": user.get["user_role"],
-        "permissions": sorted(
-            user["permissions"]
-        ),
+        "user_roles": user["user_roles"],
+        "effective_roles": sorted(user["effective_roles"]),
+        "permissions": sorted(user["permissions"]),
         "user_metadata": user.get("user_metadata", {}),
     }
