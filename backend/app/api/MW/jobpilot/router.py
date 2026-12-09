@@ -8,6 +8,7 @@ from fastapi import (
     HTTPException,
     UploadFile,
     status,
+    Query
 )
 
 from pydantic import ValidationError
@@ -65,7 +66,21 @@ from app.api.LLM.email.classifier import (
 )
 
 from app.db.session import get_db
+from app.api.MW.jobpilot.models.job_schemas import (
+    JobImportRequest,
+    JobListResponse,
+    JobStatusUpdateRequest,
+)
 
+from app.api.MW.jobpilot.services.job_ingestion_service import (
+    ingest_job,
+)
+
+from app.api.MW.jobpilot.services.job_service import (
+    get_job_by_id,
+    list_user_jobs,
+    update_user_job,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +229,117 @@ def get_required_candidate_profile(
 
     return profile
 
+# =========================================================
+# JOB DISCOVERY AND PERSISTENCE
+# =========================================================
 
+@router.post(
+    "/jobs/import",
+    status_code=status.HTTP_201_CREATED,
+)
+def import_job(
+    payload: JobImportRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    result = ingest_job(
+        db=db,
+        user_id=str(user["id"]),
+        payload=payload,
+    )
+
+    return {
+        "success": True,
+        **result,
+    }
+
+
+@router.get(
+    "/jobs",
+    response_model=JobListResponse,
+)
+def read_jobs(
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    saved_only: bool = Query(default=False),
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    result = list_user_jobs(
+        db=db,
+        user_id=str(user["id"]),
+        limit=limit,
+        offset=offset,
+        saved_only=saved_only,
+    )
+
+    return {
+        "success": True,
+        **result,
+    }
+
+
+@router.get("/jobs/{job_id}")
+def read_job(
+    job_id: str,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    job = get_job_by_id(
+        db=db,
+        user_id=str(user["id"]),
+        job_id=job_id,
+    )
+
+    if not job:
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found.",
+        )
+
+    return {
+        "success": True,
+        "job": job,
+    }
+
+
+@router.patch("/jobs/{job_id}")
+def update_job(
+    job_id: str,
+    payload: JobStatusUpdateRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    changes = payload.model_dump(
+        exclude_unset=True,
+    )
+
+    if not changes:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide at least one field to update.",
+        )
+
+    job = update_user_job(
+        db=db,
+        user_id=str(user["id"]),
+        job_id=job_id,
+        **changes,
+    )
+
+    return {
+        "success": True,
+        "job": job,
+    }
+    
 # =========================================================
 # JOB DESCRIPTION ANALYSIS
 # =========================================================
