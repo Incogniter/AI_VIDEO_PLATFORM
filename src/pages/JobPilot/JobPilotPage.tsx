@@ -4,6 +4,7 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type KeyboardEvent,
 } from "react";
 
 import {
@@ -12,6 +13,7 @@ import {
   Check,
   CloudUpload,
   FileText,
+  FolderOpen,
   Gauge,
   LockKeyhole,
   RefreshCw,
@@ -19,7 +21,6 @@ import {
   Sparkles,
   Target,
   Trash2,
-  FolderOpen,
 } from "lucide-react";
 
 import "./JobPilotPage.css";
@@ -44,11 +45,8 @@ function openResumeDatabase(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = () => {
       const database = request.result;
-
       if (!database.objectStoreNames.contains(STORE_NAME)) {
-        database.createObjectStore(STORE_NAME, {
-          keyPath: "id",
-        });
+        database.createObjectStore(STORE_NAME, { keyPath: "id" });
       }
     };
 
@@ -66,12 +64,16 @@ async function getSavedResume(): Promise<ResumeRecord | null> {
 
     request.onsuccess = () => resolve(request.result ?? null);
     request.onerror = () => reject(request.error);
+    transaction.oncomplete = () => database.close();
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
   });
 }
 
 async function saveResume(file: File): Promise<void> {
   const database = await openResumeDatabase();
-
   const record: ResumeRecord = {
     id: RESUME_KEY,
     name: file.name,
@@ -83,11 +85,19 @@ async function saveResume(file: File): Promise<void> {
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-
     transaction.objectStore(STORE_NAME).put(record);
-
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error);
+    };
   });
 }
 
@@ -96,20 +106,44 @@ async function deleteSavedResume(): Promise<void> {
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-
     transaction.objectStore(STORE_NAME).delete(RESUME_KEY);
-
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error);
+    };
   });
 }
 
-function formatFileSize(bytes: number) {
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(0)} KB`;
+function formatFileSize(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(0)} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function validatePdf(file: File): Promise<string | null> {
+  if (
+    file.type !== "application/pdf" &&
+    !file.name.toLowerCase().endsWith(".pdf")
+  ) {
+    return "Only PDF resumes are supported.";
+  }
+  if (file.size === 0) return "The selected file is empty.";
+  if (file.size > MAX_FILE_SIZE) return "Resume size must be 10 MB or smaller.";
+
+  const signature = await file.slice(0, 5).text();
+  if (signature !== "%PDF-") {
+    return "This file does not appear to be a valid PDF.";
   }
 
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return null;
 }
 
 export default function JobPilotPage() {
@@ -122,74 +156,41 @@ export default function JobPilotPage() {
   const [error, setError] = useState("");
   const [showDashboard, setShowDashboard] = useState(false);
 
-  // Restore the current resume when JobPilot opens.
   useEffect(() => {
     let active = true;
 
     async function loadResume() {
       try {
         const saved = await getSavedResume();
-
-        if (active && saved) {
-          setResume(saved);
-        }
+        if (active && saved) setResume(saved);
       } catch {
-        if (active) {
-          setError("Unable to load your saved resume.");
-        }
+        if (active) setError("Unable to load your saved resume.");
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
-    loadResume();
-
+    void loadResume();
     return () => {
       active = false;
     };
   }, []);
 
-  function validateFile(file: File): string | null {
-    const isPdf =
-      file.type === "application/pdf" ||
-      file.name.toLowerCase().endsWith(".pdf");
-
-    if (!isPdf) {
-      return "Only PDF resumes are supported.";
-    }
-
-    if (file.size === 0) {
-      return "The selected file is empty.";
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      return "Resume size must be 10 MB or smaller.";
-    }
-
-    return null;
-  }
-
   async function handleFile(file?: File) {
-    if (!file) return;
+    if (!file || uploading) return;
 
     setError("");
     setUploading(true);
 
-    const validationError = validateFile(file);
-
-    if (validationError) {
-      setError(validationError);
-      setUploading(false);
-      return;
-    }
-
     try {
+      const validationError = await validatePdf(file);
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+
       await saveResume(file);
-
       const saved = await getSavedResume();
-
       setResume(saved);
       setShowDashboard(false);
     } catch {
@@ -200,15 +201,22 @@ export default function JobPilotPage() {
   }
 
   function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
-    void handleFile(event.target.files?.[0]);
+    const file = event.target.files?.[0];
+    void handleFile(file);
     event.target.value = "";
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-
     void handleFile(event.dataTransfer.files?.[0]);
+  }
+
+  function handleDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      inputRef.current?.click();
+    }
   }
 
   async function removeResume() {
@@ -222,7 +230,6 @@ export default function JobPilotPage() {
     }
   }
 
-  // Loading state while checking for an existing resume.
   if (loading) {
     return (
       <div className="jobpilot-loading">
@@ -232,22 +239,19 @@ export default function JobPilotPage() {
     );
   }
 
-  // Resume gate: no dashboard access without a saved PDF.
   if (!resume || !showDashboard) {
     return (
-      <section className="jobpilot-setup">
+      <section className="jobpilot-setup" aria-label="JobPilot resume setup">
         <header className="jobpilot-setup-topline">
           <div className="jobpilot-brand-lockup">
             <span className="jobpilot-brand-icon">
               <BriefcaseBusiness size={19} />
             </span>
-
             <span>
               JOBPILOT
               <small>BY STREAMLINE</small>
             </span>
           </div>
-
           <span className="jobpilot-admin-pill">
             <ShieldCheck size={13} />
             ADMIN WORKSPACE
@@ -261,15 +265,12 @@ export default function JobPilotPage() {
           </div>
 
           <h1>
-            Start with your
-            <br />
-            <span>current resume.</span>
+            Start with your <span>current resume.</span>
           </h1>
 
           <p className="jobpilot-setup-description">
-            Your current resume is the foundation of JobPilot. Upload your PDF
-            to unlock job discovery, AI-powered matching, resume tailoring and
-            application tracking.
+            Your resume unlocks job discovery, AI-powered matching, tailored
+            resumes and application tracking.
           </p>
 
           <div className="jobpilot-upload-card">
@@ -283,14 +284,10 @@ export default function JobPilotPage() {
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
                 onClick={() => inputRef.current?.click()}
+                onKeyDown={handleDropzoneKeyDown}
                 role="button"
                 tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    inputRef.current?.click();
-                  }
-                }}
+                aria-label="Choose a PDF resume or drop it here"
               >
                 <input
                   ref={inputRef}
@@ -299,17 +296,14 @@ export default function JobPilotPage() {
                   onChange={handleInputChange}
                   hidden
                 />
-
                 <div className="jobpilot-upload-icon">
                   <CloudUpload size={27} />
                 </div>
-
                 <strong>
                   {uploading
                     ? "Saving your resume..."
                     : "Drop your resume here"}
                 </strong>
-
                 <span>
                   or{" "}
                   <button
@@ -322,7 +316,6 @@ export default function JobPilotPage() {
                     browse files
                   </button>
                 </span>
-
                 <small>PDF only · Maximum file size 10 MB</small>
               </div>
             ) : (
@@ -330,18 +323,14 @@ export default function JobPilotPage() {
                 <div className="jobpilot-pdf-icon">
                   <FileText size={25} />
                 </div>
-
                 <div className="jobpilot-resume-meta">
-                  <strong>{resume.name}</strong>
-
+                  <strong title={resume.name}>{resume.name}</strong>
                   <span>{formatFileSize(resume.size)} · PDF document</span>
-
                   <em>
                     <Check size={12} />
                     Current resume available
                   </em>
                 </div>
-
                 <button
                   type="button"
                   className="jobpilot-icon-action"
@@ -369,7 +358,6 @@ export default function JobPilotPage() {
                   <RefreshCw size={15} />
                   Replace PDF
                 </button>
-
                 <input
                   ref={inputRef}
                   type="file"
@@ -377,7 +365,6 @@ export default function JobPilotPage() {
                   onChange={handleInputChange}
                   hidden
                 />
-
                 <button
                   type="button"
                   className="jobpilot-primary-button"
@@ -395,40 +382,28 @@ export default function JobPilotPage() {
               <LockKeyhole size={15} />
               <span>Private browser storage</span>
             </div>
-
             <div>
               <FileText size={15} />
               <span>Original PDF remains unchanged</span>
             </div>
-
             <div>
               <Sparkles size={15} />
               <span>Ready for AI-powered analysis</span>
             </div>
-          </div>
-
-          <div className="jobpilot-setup-footnote">
-            <ShieldCheck size={14} />
-            <span>
-              A current PDF resume is required before entering JobPilot.
-            </span>
           </div>
         </div>
       </section>
     );
   }
 
-  // JobPilot dashboard.
   return (
-    <section className="jobpilot-page">
+    <section className="jobpilot-page" aria-label="JobPilot dashboard">
       <header className="jobpilot-header">
-        <div>
+        <div className="jobpilot-header-copy">
           <div className="jobpilot-eyebrow">CAREER OPERATIONS / ADMIN</div>
-
           <h1>
             Your job search, <span>in one place.</span>
           </h1>
-
           <p>
             Discover relevant roles, understand your fit and prepare stronger
             applications.
@@ -439,15 +414,16 @@ export default function JobPilotPage() {
           type="button"
           className="jobpilot-resume-chip"
           onClick={() => setShowDashboard(false)}
+          title="Manage current resume"
         >
           <span className="jobpilot-chip-file">
             <FileText size={17} />
           </span>
-
           <span>
             <strong>Current resume</strong>
             <small>{resume.name}</small>
           </span>
+          <RefreshCw size={14} />
         </button>
       </header>
 
@@ -455,12 +431,10 @@ export default function JobPilotPage() {
         <div className="jobpilot-welcome-mark">
           <Sparkles size={21} />
         </div>
-
-        <div>
+        <div className="jobpilot-welcome-copy">
           <strong>Your career baseline is ready.</strong>
           <span>{resume.name} is available as your current resume.</span>
         </div>
-
         <span className="jobpilot-ready-tag">
           <Check size={13} />
           RESUME READY
@@ -472,7 +446,6 @@ export default function JobPilotPage() {
           <span>WORKSPACE</span>
           <h2>Overview</h2>
         </div>
-
         <span className="jobpilot-coming-soon">FOUNDATION SETUP</span>
       </div>
 
@@ -485,7 +458,6 @@ export default function JobPilotPage() {
           <strong>—</strong>
           <em>Waiting for job sources</em>
         </article>
-
         <article className="jobpilot-stat-card">
           <span className="jobpilot-stat-icon">
             <Gauge size={18} />
@@ -494,7 +466,6 @@ export default function JobPilotPage() {
           <strong>—</strong>
           <em>Available after matching</em>
         </article>
-
         <article className="jobpilot-stat-card">
           <span className="jobpilot-stat-icon">
             <FolderOpen size={18} />
@@ -505,65 +476,56 @@ export default function JobPilotPage() {
         </article>
       </div>
 
+      <div className="jobpilot-section-heading jobpilot-next-heading">
+        <div>
+          <span>YOUR WORKFLOW</span>
+          <h2>Next steps</h2>
+        </div>
+      </div>
+
       <div className="jobpilot-next-grid">
         <article className="jobpilot-next-card">
           <div className="jobpilot-card-icon">
             <Target size={20} />
           </div>
-
           <span className="jobpilot-card-kicker">NEXT STEP 01</span>
-
           <h3>Career profile</h3>
-
           <p>
             Define target roles, locations, experience and compensation
             preferences.
           </p>
-
           <span className="jobpilot-card-status">COMING NEXT</span>
         </article>
-
         <article className="jobpilot-next-card">
           <div className="jobpilot-card-icon">
             <BriefcaseBusiness size={20} />
           </div>
-
           <span className="jobpilot-card-kicker">NEXT STEP 02</span>
-
           <h3>Discover jobs</h3>
-
           <p>
             Bring in opportunities from supported job sources, alerts and saved
             links.
           </p>
-
           <span className="jobpilot-card-status">COMING NEXT</span>
         </article>
-
         <article className="jobpilot-next-card">
           <div className="jobpilot-card-icon">
             <FileText size={20} />
           </div>
-
           <span className="jobpilot-card-kicker">NEXT STEP 03</span>
-
           <h3>Resume Studio</h3>
-
           <p>
             Create tailored resume versions while preserving your original PDF.
           </p>
-
           <span className="jobpilot-card-status">COMING NEXT</span>
         </article>
       </div>
 
       <div className="jobpilot-session-note">
         <ShieldCheck size={15} />
-
         <span>
-          Your current resume is saved in this browser. Cloud storage and
-          cross-device resume access will be connected in the next integration
-          step.
+          Your resume is currently saved in this browser. Cloud storage and
+          cross-device access will be connected in the next integration step.
         </span>
       </div>
     </section>
