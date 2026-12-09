@@ -194,6 +194,10 @@ async def generate_tailored_resume(
     uploaded_path = None
     old_storage_path = None
 
+    # True only after the new resume metadata and job status
+    # have been successfully committed to the database.
+    metadata_committed = False
+
     # -----------------------------------------------------
     # 1. Lock the user's job and verify ownership
     # -----------------------------------------------------
@@ -669,6 +673,12 @@ async def generate_tailored_resume(
 
         db.commit()
 
+        # IMPORTANT:
+        # From this point onward, the database references
+        # the newly uploaded PDF. Do not delete it or mark
+        # the job as failed if a later operation fails.
+        metadata_committed = True
+
         # -------------------------------------------------
         # 13. Remove previous PDF after successful update
         # -------------------------------------------------
@@ -712,11 +722,13 @@ async def generate_tailored_resume(
 
         db.rollback()
 
-        # Delete only the newly uploaded PDF.
-        # Never delete the previous successful resume
-        # when a new generation fails.
+        # Delete the newly uploaded PDF only when the
+        # database transaction did not successfully commit.
+        #
+        # If metadata_committed is True, the database already
+        # references this PDF and it must remain in storage.
 
-        if uploaded_path:
+        if uploaded_path and not metadata_committed:
             try:
                 await asyncio.to_thread(
                     _delete_object,
@@ -729,7 +741,10 @@ async def generate_tailored_resume(
                     uploaded_path,
                 )
 
-        if claimed:
+        # Do not overwrite the completed status if the
+        # database commit already succeeded.
+
+        if claimed and not metadata_committed:
             _mark_tailoring_failed(
                 db,
                 user_id,
