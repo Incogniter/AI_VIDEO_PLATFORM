@@ -50,32 +50,33 @@ def _company_slug(company_name: str) -> str:
 
 
 def _build_extracted_job(job_record: dict) -> ExtractedJob:
-
     extracted_data = job_record.get("extracted_data")
 
     if not isinstance(extracted_data, dict):
         extracted_data = {}
 
-    payload = {
-        **extracted_data,
+    fields = [
+        "job_title",
+        "company_name",
+        "location",
+        "employment_type",
+        "experience_min",
+        "experience_max",
+        "salary_min",
+        "salary_max",
+        "currency",
+        "description",
+    ]
 
-        "job_title": job_record.get("job_title"),
-        "company_name": job_record.get("company_name"),
-        "location": job_record.get("location"),
-        "employment_type": job_record.get("employment_type"),
+    payload = dict(extracted_data)
 
-        "experience_min": job_record.get("experience_min"),
-        "experience_max": job_record.get("experience_max"),
+    for field in fields:
+        value = job_record.get(field)
 
-        "salary_min": job_record.get("salary_min"),
-        "salary_max": job_record.get("salary_max"),
-
-        "currency": job_record.get("currency"),
-        "description": job_record.get("description"),
-    }
+        if value is not None:
+            payload[field] = value
 
     return ExtractedJob.model_validate(payload)
-
 
 def _profile_version_path(
     user_id: str,
