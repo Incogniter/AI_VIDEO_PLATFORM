@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,6 +8,8 @@ import {
   Sparkles,
   Target,
   WandSparkles,
+  MapPin,
+  BriefcaseBusiness,
 } from "lucide-react";
 
 import JobPilotPageHeader from "../../components/JobPilot/JobPilotPageHeader";
@@ -25,6 +28,10 @@ import type {
   TailoredResumeContent,
 } from "../../api/jobpilotAI";
 
+import { getJobById } from "../../api/jobpilot";
+
+import type { InventoryJob } from "../../api/jobpilot";
+
 import "./JobDetailsPage.css";
 
 type Props = {
@@ -32,27 +39,120 @@ type Props = {
   goBack: () => void;
 };
 
-type Operation = "analyze" | "match" | "skills" | "tailor" | null;
+type Operation = "load" | "analyze" | "match" | "skills" | "tailor" | null;
 
 function formatRecommendation(value: string) {
   return value.replaceAll("_", " ");
 }
 
+function createExtractedJob(record: InventoryJob): ExtractedJob {
+  const extracted = record.extracted_data;
+
+  return {
+    job_title: record.job_title,
+    company_name: record.company_name,
+    location: record.location,
+    employment_type: record.employment_type,
+    experience_min: record.experience_min,
+    experience_max: record.experience_max,
+    salary_min: record.salary_min,
+    salary_max: record.salary_max,
+    currency: record.currency,
+    required_skills: extracted?.required_skills ?? [],
+    preferred_skills: extracted?.preferred_skills ?? [],
+    responsibilities: extracted?.responsibilities ?? [],
+    qualifications: extracted?.qualifications ?? [],
+    description: extracted?.description ?? record.description ?? null,
+  };
+}
+
 export default function JobDetailsPage({ jobId, goBack }: Props) {
   const [jobDescription, setJobDescription] = useState("");
 
+  const [savedJob, setSavedJob] = useState<InventoryJob | null>(null);
+
   const [job, setJob] = useState<ExtractedJob | null>(null);
+
   const [match, setMatch] = useState<JobMatchResult | null>(null);
+
   const [skillGaps, setSkillGaps] = useState<SkillGapResult | null>(null);
+
   const [tailoredResume, setTailoredResume] =
     useState<TailoredResumeContent | null>(null);
 
   const [operation, setOperation] = useState<Operation>(null);
+
   const [error, setError] = useState("");
+
+  // =====================================================
+  // LOAD SAVED JOB
+  // =====================================================
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadSavedJob() {
+      if (!jobId) {
+        setSavedJob(null);
+        setJob(null);
+        setJobDescription("");
+        setMatch(null);
+        setSkillGaps(null);
+        setTailoredResume(null);
+        setError("");
+        return;
+      }
+
+      setOperation("load");
+      setError("");
+
+      setSavedJob(null);
+      setJob(null);
+      setJobDescription("");
+      setMatch(null);
+      setSkillGaps(null);
+      setTailoredResume(null);
+
+      try {
+        const result = await getJobById(jobId);
+
+        if (!active) return;
+
+        setSavedJob(result);
+
+        const extracted = createExtractedJob(result);
+
+        setJob(extracted);
+
+        setJobDescription(extracted.description ?? "");
+      } catch (err) {
+        if (!active) return;
+
+        setError(
+          err instanceof Error ? err.message : "Could not load the saved job.",
+        );
+      } finally {
+        if (active) {
+          setOperation(null);
+        }
+      }
+    }
+
+    void loadSavedJob();
+
+    return () => {
+      active = false;
+    };
+  }, [jobId]);
+
+  // =====================================================
+  // MANUAL JOB ANALYSIS
+  // =====================================================
 
   async function handleAnalyze() {
     if (jobDescription.trim().length < 50) {
       setError("Enter a job description containing at least 50 characters.");
+
       return;
     }
 
@@ -65,6 +165,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
     try {
       const result = await analyzeJobDescription(jobDescription.trim());
+
       setJob(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Job analysis failed.");
@@ -72,6 +173,10 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
       setOperation(null);
     }
   }
+
+  // =====================================================
+  // JOB MATCHING
+  // =====================================================
 
   async function handleMatch() {
     if (!job) return;
@@ -81,6 +186,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
     try {
       const result = await matchJobToProfile(job);
+
       setMatch(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Job matching failed.");
@@ -88,6 +194,10 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
       setOperation(null);
     }
   }
+
+  // =====================================================
+  // SKILL GAP ANALYSIS
+  // =====================================================
 
   async function handleSkillAnalysis() {
     if (!job) return;
@@ -97,6 +207,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
     try {
       const result = await analyzeJobSkillGaps(job);
+
       setSkillGaps(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Skill analysis failed.");
@@ -104,6 +215,10 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
       setOperation(null);
     }
   }
+
+  // =====================================================
+  // RESUME TAILORING
+  // =====================================================
 
   async function handleResumeTailoring() {
     if (!job) return;
@@ -113,6 +228,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
     try {
       const result = await generateTailoredResumeContent(job);
+
       setTailoredResume(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Resume tailoring failed.");
@@ -123,9 +239,18 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
   const isBusy = operation !== null;
 
+  // =====================================================
+  // RENDER
+  // =====================================================
+
   return (
     <div className="jp-page jp-job-details">
-      <button type="button" className="jp-job-back" onClick={goBack}>
+      <button
+        type="button"
+        className="jp-job-back"
+        onClick={goBack}
+        disabled={isBusy}
+      >
         <ArrowLeft size={15} />
         Back to Discover Jobs
       </button>
@@ -133,14 +258,20 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
       <JobPilotPageHeader
         eyebrow="OPPORTUNITIES / JOB DETAILS"
         title="Job intelligence."
-        description="Analyze a job description against your saved Career Profile."
+        description="Evaluate opportunities against your saved Career Profile."
       />
 
-      {jobId && (
-        <div className="jp-job-id">
-          Selected job reference: <strong>{jobId}</strong>
+      {/* LOADING */}
+
+      {operation === "load" && (
+        <div className="jp-job-panel">
+          <Loader2 size={20} className="jp-job-spin" />
+
+          <p>Loading saved job details...</p>
         </div>
       )}
+
+      {/* ERROR */}
 
       {error && (
         <div className="jp-job-error">
@@ -149,46 +280,115 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
         </div>
       )}
 
-      {/* JOB DESCRIPTION */}
+      {/* SAVED JOB HEADER */}
 
-      <section className="jp-job-panel">
-        <div className="jp-job-panel-heading">
-          <div>
-            <span>01 / JOB INPUT</span>
-            <h2>Job description</h2>
-            <p>Paste the complete job description to begin.</p>
+      {savedJob && (
+        <section className="jp-job-panel">
+          <div className="jp-job-panel-heading">
+            <div>
+              <span>SAVED OPPORTUNITY</span>
+
+              <h2>{savedJob.job_title}</h2>
+
+              <p>{savedJob.company_name || "Company not identified"}</p>
+            </div>
+
+            <BriefcaseBusiness size={21} />
           </div>
 
-          <Sparkles size={21} />
-        </div>
-
-        <textarea
-          className="jp-job-description-input"
-          value={jobDescription}
-          onChange={(event) => setJobDescription(event.target.value)}
-          placeholder="Paste the job description here..."
-          maxLength={30000}
-          disabled={isBusy}
-        />
-
-        <div className="jp-job-input-footer">
-          <span>{jobDescription.length.toLocaleString()} / 30,000</span>
-
-          <button
-            type="button"
-            className="jp-primary-button"
-            onClick={handleAnalyze}
-            disabled={isBusy || jobDescription.trim().length < 50}
-          >
-            {operation === "analyze" ? (
-              <Loader2 size={15} className="jp-job-spin" />
-            ) : (
-              <Sparkles size={15} />
+          <div className="jp-discovery-meta">
+            {savedJob.location && (
+              <span>
+                <MapPin size={13} />
+                {savedJob.location}
+              </span>
             )}
-            Analyze Job
-          </button>
-        </div>
-      </section>
+
+            {savedJob.employment_type && (
+              <span>{savedJob.employment_type}</span>
+            )}
+
+            {savedJob.source && <span>Source: {savedJob.source}</span>}
+          </div>
+
+          {savedJob.source_url && (
+            <a
+              href={savedJob.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="jp-discovery-external"
+              style={{
+                display: "inline-flex",
+                width: "auto",
+                padding: "8px 12px",
+                marginTop: "12px",
+                textDecoration: "none",
+                fontSize: "10px",
+              }}
+            >
+              Open original job posting
+            </a>
+          )}
+        </section>
+      )}
+
+      {/* JOB DESCRIPTION */}
+
+      {operation !== "load" && (
+        <section className="jp-job-panel">
+          <div className="jp-job-panel-heading">
+            <div>
+              <span>01 / JOB INPUT</span>
+
+              <h2>Job description</h2>
+
+              <p>
+                {savedJob
+                  ? "Loaded from your saved opportunity."
+                  : "Paste a complete job description to begin."}
+              </p>
+            </div>
+
+            <Sparkles size={21} />
+          </div>
+
+          <textarea
+            className="jp-job-description-input"
+            value={jobDescription}
+            onChange={(event) => {
+              setJobDescription(event.target.value);
+
+              if (savedJob) {
+                setSavedJob(null);
+                setJob(null);
+              }
+            }}
+            placeholder="Paste the job description here..."
+            maxLength={30000}
+            disabled={isBusy}
+          />
+
+          <div className="jp-job-input-footer">
+            <span>
+              {jobDescription.length.toLocaleString("en-IN")} / 30,000
+            </span>
+
+            <button
+              type="button"
+              className="jp-primary-button"
+              onClick={() => void handleAnalyze()}
+              disabled={isBusy || jobDescription.trim().length < 50}
+            >
+              {operation === "analyze" ? (
+                <Loader2 size={15} className="jp-job-spin" />
+              ) : (
+                <Sparkles size={15} />
+              )}
+              Analyze Job
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* EXTRACTED JOB */}
 
@@ -198,7 +398,9 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
             <div className="jp-job-panel-heading">
               <div>
                 <span>02 / EXTRACTED INFORMATION</span>
+
                 <h2>{job.job_title}</h2>
+
                 <p>
                   {job.company_name || "Company not identified"}
                   {job.location ? ` · ${job.location}` : ""}
@@ -216,6 +418,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
               <div>
                 <span>EXPERIENCE</span>
+
                 <strong>
                   {job.experience_min != null || job.experience_max != null
                     ? `${job.experience_min ?? "?"}–${job.experience_max ?? "?"} years`
@@ -225,6 +428,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
               <div>
                 <span>SALARY</span>
+
                 <strong>
                   {job.salary_min != null || job.salary_max != null
                     ? `${job.currency || ""} ${job.salary_min ?? "?"}–${job.salary_max ?? "?"}`
@@ -236,8 +440,9 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
             <div className="jp-job-skill-groups">
               <div>
                 <h3>Required skills</h3>
+
                 <div className="jp-job-tags">
-                  {job.required_skills.length ? (
+                  {job.required_skills.length > 0 ? (
                     job.required_skills.map((skill) => (
                       <span key={skill}>{skill}</span>
                     ))
@@ -249,8 +454,9 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
               <div>
                 <h3>Preferred skills</h3>
+
                 <div className="jp-job-tags jp-job-tags-muted">
-                  {job.preferred_skills.length ? (
+                  {job.preferred_skills.length > 0 ? (
                     job.preferred_skills.map((skill) => (
                       <span key={skill}>{skill}</span>
                     ))
@@ -264,6 +470,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
             {job.responsibilities.length > 0 && (
               <div className="jp-job-list">
                 <h3>Responsibilities</h3>
+
                 <ul>
                   {job.responsibilities.map((item, index) => (
                     <li key={index}>{item}</li>
@@ -275,6 +482,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
             {job.qualifications.length > 0 && (
               <div className="jp-job-list">
                 <h3>Qualifications</h3>
+
                 <ul>
                   {job.qualifications.map((item, index) => (
                     <li key={index}>{item}</li>
@@ -290,7 +498,9 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
             <div className="jp-job-panel-heading">
               <div>
                 <span>03 / CANDIDATE INTELLIGENCE</span>
+
                 <h2>Evaluate this opportunity</h2>
+
                 <p>These operations use your saved Career Profile.</p>
               </div>
 
@@ -301,7 +511,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
               <button
                 type="button"
                 className="jp-primary-button"
-                onClick={handleMatch}
+                onClick={() => void handleMatch()}
                 disabled={isBusy}
               >
                 {operation === "match" ? (
@@ -315,7 +525,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
               <button
                 type="button"
                 className="jp-secondary-button"
-                onClick={handleSkillAnalysis}
+                onClick={() => void handleSkillAnalysis()}
                 disabled={isBusy}
               >
                 {operation === "skills" ? (
@@ -329,7 +539,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
               <button
                 type="button"
                 className="jp-secondary-button"
-                onClick={handleResumeTailoring}
+                onClick={() => void handleResumeTailoring()}
                 disabled={isBusy}
               >
                 {operation === "tailor" ? (
@@ -351,6 +561,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           <div className="jp-job-panel-heading">
             <div>
               <span>04 / MATCH RESULT</span>
+
               <h2>Profile compatibility</h2>
             </div>
 
@@ -358,7 +569,11 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           </div>
 
           <div className="jp-job-match-track">
-            <span style={{ width: `${match.match_score}%` }} />
+            <span
+              style={{
+                width: `${Math.max(0, Math.min(100, match.match_score))}%`,
+              }}
+            />
           </div>
 
           <div className="jp-job-match-recommendation">
@@ -370,6 +585,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           <div className="jp-job-result-grid">
             <div>
               <h3>Matching skills</h3>
+
               <div className="jp-job-tags">
                 {match.matching_skills.map((skill) => (
                   <span key={skill}>{skill}</span>
@@ -379,6 +595,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
             <div>
               <h3>Missing skills</h3>
+
               <div className="jp-job-tags jp-job-tags-muted">
                 {match.missing_skills.map((skill) => (
                   <span key={skill}>{skill}</span>
@@ -401,6 +618,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           <div className="jp-job-panel-heading">
             <div>
               <span>05 / SKILL DEVELOPMENT</span>
+
               <h2>Your skill gap analysis</h2>
             </div>
           </div>
@@ -408,6 +626,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           <div className="jp-job-result-grid">
             <div>
               <h3>Existing skills</h3>
+
               <div className="jp-job-tags">
                 {skillGaps.existing_skills.map((skill) => (
                   <span key={skill}>{skill}</span>
@@ -417,6 +636,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
             <div>
               <h3>Missing skills</h3>
+
               <div className="jp-job-tags jp-job-tags-muted">
                 {skillGaps.missing_skills.map((skill) => (
                   <span key={skill}>{skill}</span>
@@ -426,6 +646,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
             <div>
               <h3>Transferable skills</h3>
+
               <div className="jp-job-tags">
                 {skillGaps.transferable_skills.map((skill) => (
                   <span key={skill}>{skill}</span>
@@ -436,6 +657,7 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
           <div className="jp-job-list">
             <h3>Learning recommendations</h3>
+
             <ul>
               {skillGaps.learning_recommendations.map((item, index) => (
                 <li key={index}>{item}</li>
@@ -452,7 +674,9 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
           <div className="jp-job-panel-heading">
             <div>
               <span>06 / RESUME OPTIMIZATION</span>
+
               <h2>Tailored resume content</h2>
+
               <p>Review the generated content before creating a PDF version.</p>
             </div>
 
@@ -461,26 +685,85 @@ export default function JobDetailsPage({ jobId, goBack }: Props) {
 
           <div className="jp-job-list">
             <h3>Professional summary</h3>
+
             <p>{tailoredResume.professional_summary}</p>
           </div>
 
-          {[
-            ["Technical skills", tailoredResume.technical_skills],
-            ["Experience", tailoredResume.experience_bullets],
-            ["Projects", tailoredResume.project_bullets],
-            ["Certifications", tailoredResume.certifications],
-            ["Keywords added", tailoredResume.keywords_added],
-            ["Changes made", tailoredResume.changes_summary],
-          ].map(([heading, items]) => (
-            <div className="jp-job-list" key={heading as string}>
-              <h3>{heading as string}</h3>
+          <div className="jp-job-list">
+            <h3>Technical skills</h3>
+
+            <div className="jp-job-tags">
+              {tailoredResume.technical_skills.map((skill) => (
+                <span key={skill}>{skill}</span>
+              ))}
+            </div>
+          </div>
+
+          {/* EXPERIENCE */}
+
+          {tailoredResume.experience.map((experience, index) => (
+            <div className="jp-job-list" key={`${experience.company}-${index}`}>
+              <h3>{experience.role}</h3>
+
+              <p>{experience.company}</p>
+
               <ul>
-                {(items as string[]).map((item, index) => (
-                  <li key={index}>{item}</li>
+                {experience.bullets.map((bullet, bulletIndex) => (
+                  <li key={bulletIndex}>{bullet}</li>
                 ))}
               </ul>
             </div>
           ))}
+
+          {/* PROJECTS */}
+
+          {tailoredResume.projects.map((project, index) => (
+            <div className="jp-job-list" key={`${project.name}-${index}`}>
+              <h3>{project.name}</h3>
+
+              <ul>
+                {project.bullets.map((bullet, bulletIndex) => (
+                  <li key={bulletIndex}>{bullet}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+
+          {/* CERTIFICATIONS */}
+
+          <div className="jp-job-list">
+            <h3>Certifications</h3>
+
+            <ul>
+              {tailoredResume.certifications.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          </div>
+
+          {/* KEYWORDS */}
+
+          <div className="jp-job-list">
+            <h3>Keywords added</h3>
+
+            <div className="jp-job-tags">
+              {tailoredResume.keywords_added.map((item) => (
+                <span key={item}>{item}</span>
+              ))}
+            </div>
+          </div>
+
+          {/* CHANGES */}
+
+          <div className="jp-job-list">
+            <h3>Changes made</h3>
+
+            <ul>
+              {tailoredResume.changes_summary.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          </div>
 
           <div className="jp-job-disclaimer">
             Review all generated content for accuracy before using it in an

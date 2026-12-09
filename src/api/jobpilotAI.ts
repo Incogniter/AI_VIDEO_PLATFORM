@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 
 // ======================================================
-// TYPES
+// JOB TYPES
 // ======================================================
 
 export interface ExtractedJob {
@@ -42,15 +42,35 @@ export interface SkillGapResult {
   learning_recommendations: string[];
 }
 
+// ======================================================
+// TAILORED RESUME TYPES
+// Matches backend/app/api/LLM/schemas.py
+// ======================================================
+
+export interface TailoredExperience {
+  company: string;
+  role: string;
+  bullets: string[];
+}
+
+export interface TailoredProject {
+  name: string;
+  bullets: string[];
+}
+
 export interface TailoredResumeContent {
   professional_summary: string;
   technical_skills: string[];
-  experience_bullets: string[];
-  project_bullets: string[];
+  experience: TailoredExperience[];
+  projects: TailoredProject[];
   certifications: string[];
   keywords_added: string[];
   changes_summary: string[];
 }
+
+// ======================================================
+// RECRUITMENT EMAIL
+// ======================================================
 
 export interface RecruitmentEmailResult {
   category:

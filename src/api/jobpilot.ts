@@ -84,25 +84,23 @@ interface CareerProfileResponse {
 export interface InventoryJob {
   id: string;
 
-  job_id?: string;
-
   job_title: string;
 
   company_name: string | null;
 
   location: string | null;
 
-  description?: string | null;
+  description: string | null;
 
   source: string;
 
   source_url: string | null;
 
-  employment_type?: string | null;
+  employment_type: string | null;
 
-  experience_min?: number | null;
+  experience_min: number | null;
 
-  experience_max?: number | null;
+  experience_max: number | null;
 
   salary_min: number | null;
 
@@ -110,11 +108,21 @@ export interface InventoryJob {
 
   currency: string | null;
 
-  is_saved: boolean;
+  posted_at?: string | null;
 
   status?: string | null;
 
-  posted_at?: string | null;
+  is_saved: boolean;
+
+  is_hidden?: boolean;
+
+  extracted_data?: ExtractedJob | null;
+
+  match_score?: number | null;
+
+  match_result?: Record<string, unknown> | null;
+
+  tailoring_status?: string | null;
 
   created_at?: string;
 
@@ -123,14 +131,13 @@ export interface InventoryJob {
 
 export interface JobListResponse {
   success: boolean;
-
   jobs: InventoryJob[];
-
   total: number;
+}
 
-  limit: number;
-
-  offset: number;
+interface SingleJobResponse {
+  success: boolean;
+  job: InventoryJob;
 }
 
 // =========================================================
@@ -139,17 +146,11 @@ export interface JobListResponse {
 
 export interface JobImportResponse {
   success: boolean;
-
   job_id?: string;
-
   id?: string;
-
   created?: boolean;
-
   duplicate?: boolean;
-
   message?: string;
-
   [key: string]: unknown;
 }
 
@@ -159,37 +160,23 @@ export interface JobImportResponse {
 
 export interface OriginalResume {
   id: string;
-
   original_filename: string;
-
   mime_type: string;
-
   size_bytes: number;
-
   storage_path: string;
-
   created_at: string;
-
   updated_at: string;
-
   signed_url: string | null;
 }
 
 export interface TailoredResume {
   id: string;
-
   company_name: string;
-
   job_id: string;
-
   storage_path: string;
-
   original_filename: string;
-
   size_bytes: number;
-
   created_at: string;
-
   signed_url: string | null;
 }
 
@@ -228,6 +215,18 @@ export async function getDiscoveredJobs(
 }
 
 // =========================================================
+// GET SINGLE SAVED JOB
+// =========================================================
+
+export async function getJobById(jobId: string): Promise<InventoryJob> {
+  const response = await apiClient.get<SingleJobResponse>(
+    `/jobpilot/jobs/${jobId}`,
+  );
+
+  return response.data.job;
+}
+
+// =========================================================
 // IMPORT JOB
 // =========================================================
 
@@ -239,11 +238,8 @@ export async function importJob(
     "/jobpilot/jobs/import",
     {
       source: "manual",
-
       source_url: sourceUrl || null,
-
       job,
-
       raw_metadata: {
         imported_from: "jobpilot_manual_import",
       },
@@ -329,9 +325,7 @@ export async function uploadOriginalResume(
     {
       onUploadProgress: (event) => {
         if (event.total && onProgress) {
-          const progress = Math.round((event.loaded * 100) / event.total);
-
-          onProgress(progress);
+          onProgress(Math.round((event.loaded * 100) / event.total));
         }
       },
     },
@@ -371,9 +365,7 @@ export async function uploadTailoredResume(
   const formData = new FormData();
 
   formData.append("file", file);
-
   formData.append("company_name", companyName);
-
   formData.append("job_id", jobId);
 
   const response = await apiClient.post<SingleTailoredResumeResponse>(
