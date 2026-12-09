@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -12,15 +12,9 @@ from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
-
-# =========================================================
-# CONFIGURATION
-# =========================================================
-
 SEARXNG_URL = "http://127.0.0.1:8080"
 
 SEARCH_TIMEOUT = 25.0
-
 MAX_RESULTS_PER_QUERY = 30
 MAX_QUERIES = 8
 MAX_CONCURRENT_SEARCHES = 3
@@ -32,28 +26,15 @@ USER_AGENT = (
 
 
 # =========================================================
-# URL VALIDATION AND NORMALIZATION
+# URL VALIDATION
 # =========================================================
 
 def is_linkedin_job(url: str) -> bool:
-    """
-    Accept only genuine LinkedIn job-detail URLs.
-
-    Reject:
-    - Other domains
-    - Deceptive LinkedIn-like domains
-    - LinkedIn search pages
-    - LinkedIn company pages
-    - LinkedIn collection pages
-    - Unsupported URL schemes
-    """
-
     if not isinstance(url, str) or not url.strip():
         return False
 
     try:
         parsed = urlsplit(url.strip())
-
         hostname = (parsed.hostname or "").lower()
 
         valid_domain = (
@@ -73,7 +54,6 @@ def is_linkedin_job(url: str) -> bool:
         if parsed.port not in (None, 80, 443):
             return False
 
-        # Only actual job-detail pages.
         return bool(
             re.fullmatch(
                 r"/jobs/view/[^/]+/?",
@@ -86,30 +66,20 @@ def is_linkedin_job(url: str) -> bool:
 
 
 def normalize_url(url: str) -> str:
-    """
-    Normalize LinkedIn URLs for deduplication.
-
-    Tracking parameters and fragments are removed.
-    """
-
     if not is_linkedin_job(url):
         raise ValueError("Invalid LinkedIn job URL.")
 
     parsed = urlsplit(url.strip())
-
     hostname = (parsed.hostname or "").lower()
 
-    # Use a consistent hostname for deduplication.
     if hostname.endswith(".linkedin.com"):
         hostname = "www.linkedin.com"
-
-    path = parsed.path.rstrip("/")
 
     return urlunsplit(
         (
             "https",
             hostname,
-            path,
+            parsed.path.rstrip("/"),
             "",
             "",
         )
@@ -122,19 +92,16 @@ def normalize_url(url: str) -> str:
 
 def parse_posted_date(value: Any) -> date | None:
     """
-    Parse supported publication date formats.
+    Parse structured publication dates.
 
     Supported:
-    - datetime
-    - date
-    - Unix timestamps in seconds
+    - datetime/date
+    - Unix timestamps
     - ISO date/datetime
-    - Common date-only formats
-
-    Unknown dates are never fabricated.
+    - Common date formats
     """
 
-    if value is None:
+    if value is None or isinstance(value, bool):
         return None
 
     if isinstance(value, datetime):
@@ -143,14 +110,10 @@ def parse_posted_date(value: Any) -> date | None:
     if isinstance(value, date):
         return value
 
-    if isinstance(value, bool):
-        return None
-
     if isinstance(value, (int, float)):
         try:
             timestamp = float(value)
 
-            # Handle millisecond timestamps.
             if abs(timestamp) > 100_000_000_000:
                 timestamp /= 1000
 
@@ -167,38 +130,202 @@ def parse_posted_date(value: Any) -> date | None:
     if not value:
         return None
 
-    # ISO datetime and date.
     try:
-        parsed = datetime.fromisoformat(
+        return datetime.fromisoformat(
             value.replace("Z", "+00:00")
-        )
-
-        return parsed.date()
-
+        ).date()
     except ValueError:
         pass
 
-    # Common date-only formats.
-    supported_formats = (
+    formats = (
         "%Y-%m-%d",
         "%Y/%m/%d",
         "%d-%m-%Y",
         "%d/%m/%Y",
         "%b %d, %Y",
         "%B %d, %Y",
+        "%b %d %Y",
+        "%B %d %Y",
     )
 
-    for date_format in supported_formats:
+    for date_format in formats:
         try:
             return datetime.strptime(
                 value,
                 date_format,
             ).date()
-
         except ValueError:
             continue
 
     return None
+
+
+def parse_relative_posting_date(
+    text: str,
+    reference_date: date | None = None,
+) -> date | None:
+    """
+    Extract a date only when the text explicitly associates
+    it with a posting/publication phrase.
+
+    Examples:
+    - Posted 3 days ago
+    - Posted yesterday
+    - Posted 1 week ago
+    - Posted on December 5, 2026
+
+    Arbitrary dates elsewhere in a description are ignored.
+    """
+
+    if not isinstance(text, str) or not text.strip():
+        return None
+
+    reference_date = reference_date or datetime.now(
+        timezone.utc
+    ).date()
+
+    normalized = re.sub(
+        r"\s+",
+        " ",
+        text.strip(),
+    )
+
+    # -----------------------------------------------------
+    # Relative posting dates
+    # -----------------------------------------------------
+
+    relative_match = re.search(
+        r"\b(?:posted|published|listed)\s+"
+        r"(?:about\s+|over\s+)?"
+        r"(?P<count>\d+)\s+"
+        r"(?P<unit>minute|hour|day|week|month)s?\s+ago\b",
+        normalized,
+        re.IGNORECASE,
+    )
+
+    if relative_match:
+        count = int(relative_match.group("count"))
+        unit = relative_match.group("unit").lower()
+
+        if unit in ("minute", "hour"):
+            days = 0
+        elif unit == "day":
+            days = count
+        elif unit == "week":
+            days = count * 7
+        else:
+            # Approximation is not sufficiently reliable
+            # for a strict date-range filter.
+            return None
+
+        return reference_date - timedelta(days=days)
+
+    # Yesterday
+    if re.search(
+        r"\b(?:posted|published|listed)\s+yesterday\b",
+        normalized,
+        re.IGNORECASE,
+    ):
+        return reference_date - timedelta(days=1)
+
+    # Today
+    if re.search(
+        r"\b(?:posted|published|listed)\s+today\b",
+        normalized,
+        re.IGNORECASE,
+    ):
+        return reference_date
+
+    # -----------------------------------------------------
+    # Explicit dates associated with posting language
+    # -----------------------------------------------------
+
+    explicit_match = re.search(
+        r"\b(?:posted|published|listed)\s+"
+        r"(?:on\s+)?"
+        r"(?P<date>"
+        r"\d{4}-\d{1,2}-\d{1,2}"
+        r"|"
+        r"[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
+        r")",
+        normalized,
+        re.IGNORECASE,
+    )
+
+    if explicit_match:
+        return parse_posted_date(
+            explicit_match.group("date")
+        )
+
+    return None
+
+
+def extract_posted_date(
+    result: dict,
+) -> tuple[date | None, str | None]:
+    """
+    Return publication date and its source.
+
+    Priority:
+    1. SearXNG publishedDate
+    2. Explicit structured date metadata
+    3. Explicit posting date in search snippet
+
+    Never use an unrelated date from a description.
+    """
+
+    published_date = parse_posted_date(
+        result.get("publishedDate")
+    )
+
+    if published_date:
+        return published_date, "publishedDate"
+
+    # Search providers may expose date metadata under
+    # different field names.
+    structured_fields = (
+        "published_date",
+        "publication_date",
+        "datePublished",
+        "date_published",
+    )
+
+    for field in structured_fields:
+        published_date = parse_posted_date(
+            result.get(field)
+        )
+
+        if published_date:
+            return published_date, field
+
+    metadata = result.get("metadata")
+
+    if isinstance(metadata, dict):
+        for field in (
+            "publishedDate",
+            "published_date",
+            "datePublished",
+            "date",
+        ):
+            published_date = parse_posted_date(
+                metadata.get(field)
+            )
+
+            if published_date:
+                return published_date, f"metadata.{field}"
+
+    # Only inspect text for dates explicitly associated
+    # with posting/publication language.
+    snippet = result.get("content") or ""
+
+    published_date = parse_relative_posting_date(
+        snippet
+    )
+
+    if published_date:
+        return published_date, "search_snippet"
+
+    return None, None
 
 
 # =========================================================
@@ -206,10 +333,6 @@ def parse_posted_date(value: Any) -> date | None:
 # =========================================================
 
 def build_search_queries(profile: dict) -> list[str]:
-    """
-    Generate LinkedIn job searches from the saved Career Profile.
-    """
-
     if not isinstance(profile, dict):
         raise HTTPException(
             status_code=409,
@@ -217,7 +340,6 @@ def build_search_queries(profile: dict) -> list[str]:
         )
 
     roles = profile.get("target_roles") or []
-
     locations = profile.get("preferred_locations") or []
 
     if isinstance(roles, str):
@@ -258,9 +380,6 @@ def build_search_queries(profile: dict) -> list[str]:
 
     for role in roles:
         for location in locations:
-
-            # Prevent quotation marks in profile values
-            # from breaking the intended query structure.
             safe_role = role.replace('"', " ").strip()
             safe_location = location.replace('"', " ").strip()
 
@@ -293,15 +412,8 @@ async def search_searxng(
     query: str,
     semaphore: asyncio.Semaphore,
 ) -> dict:
-    """
-    Execute one SearXNG search.
-
-    Returns a structured response so that one failed query
-    does not discard successful results from other queries.
-    """
 
     async with semaphore:
-
         try:
             response = await client.get(
                 f"{SEARXNG_URL}/search",
@@ -368,9 +480,7 @@ async def search_searxng(
             }
 
         except (httpx.HTTPError, ValueError) as exc:
-            logger.exception(
-                "SearXNG request failed."
-            )
+            logger.exception("SearXNG request failed.")
 
             return {
                 "success": False,
@@ -385,23 +495,12 @@ async def search_searxng(
 # =========================================================
 
 def normalize_result(result: dict) -> dict | None:
-    """
-    Convert a SearXNG result into the JobPilot public
-    discovery response format.
-
-    Company and location are not fabricated when the
-    search result does not provide structured values.
-    """
-
     if not isinstance(result, dict):
         return None
 
     url = result.get("url")
 
-    if not isinstance(url, str):
-        return None
-
-    if not is_linkedin_job(url):
+    if not isinstance(url, str) or not is_linkedin_job(url):
         return None
 
     title = result.get("title") or ""
@@ -411,13 +510,10 @@ def normalize_result(result: dict) -> dict | None:
 
     try:
         normalized_url = normalize_url(url)
-
     except ValueError:
         return None
 
-    published_date = parse_posted_date(
-        result.get("publishedDate")
-    )
+    posted_date, date_source = extract_posted_date(result)
 
     description = result.get("content") or ""
 
@@ -432,10 +528,16 @@ def normalize_result(result: dict) -> dict | None:
         "url": normalized_url,
         "source": "linkedin",
         "posted_at": (
-            published_date.isoformat()
-            if published_date
+            posted_date.isoformat()
+            if posted_date
             else None
         ),
+        "date_status": (
+            "verified"
+            if posted_date
+            else "unverified"
+        ),
+        "date_source": date_source,
         "discovered_at": datetime.now(
             timezone.utc
         ).isoformat(),
@@ -451,22 +553,6 @@ async def discover_jobs(
     posted_after: date,
     posted_before: date,
 ) -> dict:
-    """
-    Discover public LinkedIn job postings through SearXNG.
-
-    Results are:
-    - Generated from the saved Career Profile.
-    - Restricted to LinkedIn job-detail URLs.
-    - Deduplicated.
-    - Filtered using the requested date range.
-    - Returned only when publication dates are available.
-
-    Jobs without verifiable publication dates are excluded.
-    """
-
-    # -----------------------------------------------------
-    # Validate date range
-    # -----------------------------------------------------
 
     if posted_after > posted_before:
         raise HTTPException(
@@ -474,19 +560,11 @@ async def discover_jobs(
             detail="Start date cannot be after end date.",
         )
 
-    # -----------------------------------------------------
-    # Build search queries
-    # -----------------------------------------------------
-
     queries = build_search_queries(profile)
 
     semaphore = asyncio.Semaphore(
         MAX_CONCURRENT_SEARCHES
     )
-
-    # -----------------------------------------------------
-    # Execute searches concurrently
-    # -----------------------------------------------------
 
     async with httpx.AsyncClient(
         timeout=SEARCH_TIMEOUT,
@@ -508,35 +586,31 @@ async def discover_jobs(
         )
 
     # -----------------------------------------------------
-    # Initialize diagnostics
+    # Diagnostics
     # -----------------------------------------------------
 
     successful_queries = 0
-
     failed_queries = []
 
     results_by_url = {}
 
-    seen_urls = set()
-
     linkedin_results = 0
-    missing_dates = 0
+    verified_date_matches = 0
+    unverified_date_results = 0
     outside_date_range = 0
     invalid_results = 0
 
     # -----------------------------------------------------
-    # Process search responses
+    # Process results
     # -----------------------------------------------------
 
     for search_response in search_responses:
 
         if not search_response["success"]:
-
             failed_queries.append({
                 "query": search_response["query"],
                 "error": search_response["error"],
             })
-
             continue
 
         successful_queries += 1
@@ -555,11 +629,9 @@ async def discover_jobs(
 
             url = job["url"]
 
-            # Count each distinct LinkedIn URL only once.
-            if url in seen_urls:
+            # Deduplicate before counting diagnostics.
+            if url in results_by_url:
                 continue
-
-            seen_urls.add(url)
 
             linkedin_results += 1
 
@@ -568,12 +640,17 @@ async def discover_jobs(
             )
 
             # -------------------------------------------------
-            # Strict date filtering
+            # Unknown date: preserve result, do not fabricate.
             # -------------------------------------------------
 
             if posted_at is None:
-                missing_dates += 1
+                unverified_date_results += 1
+                results_by_url[url] = job
                 continue
+
+            # -------------------------------------------------
+            # Verified date: apply strict date range.
+            # -------------------------------------------------
 
             if not (
                 posted_after
@@ -583,17 +660,16 @@ async def discover_jobs(
                 outside_date_range += 1
                 continue
 
+            verified_date_matches += 1
             results_by_url[url] = job
 
     # -----------------------------------------------------
-    # Handle total search failure
+    # All searches failed
     # -----------------------------------------------------
 
     if successful_queries == 0:
-
         logger.error(
-            "All SearXNG queries failed. "
-            "Failed queries: %s",
+            "All SearXNG queries failed. Failed queries: %s",
             len(failed_queries),
         )
 
@@ -610,17 +686,22 @@ async def discover_jobs(
 
     # -----------------------------------------------------
     # Sort results
+    # Verified dates first, newest first.
+    # Unknown dates follow.
     # -----------------------------------------------------
 
     jobs = list(results_by_url.values())
 
     jobs.sort(
-        key=lambda job: job["posted_at"],
-        reverse=True,
+        key=lambda job: (
+            job["posted_at"] is None,
+            job["posted_at"] or "",
+        ),
+        reverse=False,
     )
 
     # -----------------------------------------------------
-    # Generate warnings
+    # Warnings
     # -----------------------------------------------------
 
     warnings = []
@@ -630,22 +711,23 @@ async def discover_jobs(
             "Some search queries failed. Results may be incomplete."
         )
 
-    if missing_dates:
+    if unverified_date_results:
         warnings.append(
-            "Some LinkedIn results did not contain publication "
-            "dates and were excluded from the date-filtered results."
+            "Some results did not include a verifiable publication "
+            "date. They are shown separately and are not confirmed "
+            "to fall within your selected date range."
         )
 
-    if not jobs and missing_dates:
+    if outside_date_range:
         warnings.append(
-            "Search results were found, but none had a verifiable "
-            "publication date within the requested range."
+            "Some results with verified publication dates were "
+            "excluded because they fell outside your selected range."
         )
 
-    if not linkedin_results:
+    if not jobs:
         warnings.append(
-            "No matching LinkedIn job URLs were returned "
-            "by the search engine."
+            "No matching LinkedIn job results were found for "
+            "the selected date range and Career Profile."
         )
 
     # -----------------------------------------------------
@@ -654,34 +736,24 @@ async def discover_jobs(
 
     return {
         "success": True,
-
         "total": len(jobs),
-
         "posted_after": posted_after.isoformat(),
-
         "posted_before": posted_before.isoformat(),
-
         "jobs": jobs,
-
+        "verified_date_matches": verified_date_matches,
+        "unverified_date_results": unverified_date_results,
         "diagnostics": {
             "queries_attempted": len(queries),
-
             "queries_succeeded": successful_queries,
-
             "queries_failed": len(failed_queries),
-
             "linkedin_results_found": linkedin_results,
-
             "jobs_returned": len(jobs),
-
-            "missing_publication_dates": missing_dates,
-
+            "verified_date_matches": verified_date_matches,
+            "unverified_date_results": unverified_date_results,
+            "missing_publication_dates": unverified_date_results,
             "outside_date_range": outside_date_range,
-
             "invalid_results": invalid_results,
-
             "failed_queries": failed_queries,
         },
-
         "warnings": warnings,
     }
