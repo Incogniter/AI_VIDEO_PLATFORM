@@ -52,8 +52,10 @@ export default function AppShell() {
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const navigate = useNavigate();
 
-  const { user } = useAuth();
+const { user, backendUser } = useAuth();
   const { requestAuth } = useAuthDialog();
+  const canAccessJobPilot =
+    backendUser?.permissions.includes("jobpilot:access") ?? false;
   useChatRealtime(user?.id);
   const conversationsQuery = useConversations(Boolean(user));
 
@@ -296,7 +298,16 @@ export default function AppShell() {
               Upload video <span>↗</span>
             </button>
           </div>
-
+          {canAccessJobPilot && (
+            <NavLink
+              to="/jobpilot"
+              className={({ isActive }) =>
+                `nav-item${isActive ? " active" : ""}`
+              }
+            >
+              <span>JobPilot</span>
+            </NavLink>
+          )}
           <button
             type="button"
             className="profile-row"

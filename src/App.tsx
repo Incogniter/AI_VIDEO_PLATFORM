@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { APP_ROUTES } from './constants/app'
 import RequireAuth from './auth/RequireAuth'
 import AppShell from './components/AppShell/AppShell'
+import JobPilotPage from "./pages/JobPilot/JobPilotPage";
 
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage/DiscoverPage'))
 const ExplorePage = lazy(() => import('./pages/ExplorePage/ExplorePage'))
@@ -11,6 +12,8 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage/ProfilePage'))
 const MobileVerifyPage = lazy(() => import('./pages/MobileVerifyPage/MobileVerifyPage'))
 const WatchPage = lazy(() => import("./pages/WatchPage/WatchPage"));
 const InboxPage = lazy(() => import("./pages/InboxPage/InboxPage"));
+import RequireRole from "./auth/RequireRole";
+
 export default function App() {
   return (
     <Routes>
@@ -34,6 +37,14 @@ export default function App() {
         <Route path={APP_ROUTES.profile.slice(1)} element={<ProfilePage />} />
         <Route path="watch/:videoId" element={<WatchPage />} />
         <Route path="*" element={<Navigate to={APP_ROUTES.home} replace />} />
+        <Route
+          path="jobpilot/*"
+          element={
+            <RequireRole roles={["admin", "super_admin"]}>
+              <JobPilotPage />
+            </RequireRole>
+          }
+        />
       </Route>
     </Routes>
   );
