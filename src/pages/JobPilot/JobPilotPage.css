@@ -952,3 +952,77 @@
     min-height: 32px;
   }
 }
+/* =====================================================
+   JOBPILOT MANUAL JOB IMPORT
+===================================================== */
+
+.jp-manual-import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.jp-manual-import-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b5beb3;
+  font-size: 10px;
+}
+
+.jp-manual-import-form input,
+.jp-manual-import-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  outline: none;
+  background: #111713;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 11px;
+}
+
+.jp-manual-import-form input {
+  min-height: 40px;
+}
+
+.jp-manual-import-form textarea {
+  min-height: 190px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.jp-manual-import-form input:focus,
+.jp-manual-import-form textarea:focus {
+  border-color: #a5ca61;
+}
+
+.jp-manual-import-form small {
+  color: #829080;
+  font-size: 9px;
+}
+
+.jp-discovery-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 15px;
+}
+
+.jp-discovery-import-actions button {
+  min-height: 39px;
+}
+
+@media (max-width: 700px) {
+  .jp-discovery-import-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .jp-discovery-import-actions button {
+    width: 100%;
+  }
+}

@@ -3,39 +3,30 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Search,
   ExternalLink,
-  Bookmark,
   RefreshCw,
   MapPin,
   BriefcaseBusiness,
   AlertCircle,
   CheckCircle2,
+  Sparkles,
+  Plus,
 } from "lucide-react";
 
 import JobPilotPageHeader from "../../components/JobPilot/JobPilotPageHeader";
 
-import {
-  discoverJobs,
-  getDiscoveredJobs,
-  saveDiscoveredJob,
-} from "../../api/jobpilot";
-import "./JobPilotPage.css"
+import { analyzeJobDescription } from "../../api/jobpilotAI";
 
-import type { DiscoveredJob, InventoryJob } from "../../api/jobpilot";
+import type { ExtractedJob } from "../../api/jobpilotAI";
+
+import { getDiscoveredJobs, importJob } from "../../api/jobpilot";
+
+import type { InventoryJob } from "../../api/jobpilot";
+
+import "./JobPilotPage.css";
 
 type Props = {
   openJob: (jobId: string) => void;
 };
-
-type Filters = {
-  query: string;
-  location: string;
-  employment_type: string;
-  work_mode: string;
-  days_old: number;
-};
-
-const PAGE_SIZE = 20;
-const MAX_PAGE = 5;
 
 function formatSalary(
   min: number | null | undefined,
@@ -80,68 +71,34 @@ function formatDate(date: string | null | undefined): string | null {
   });
 }
 
-function getJobCompany(job: DiscoveredJob | InventoryJob): string | null {
-  return "company" in job ? job.company : job.company_name;
-}
-
-function getJobTitle(job: DiscoveredJob | InventoryJob): string {
-  return "title" in job ? job.title : job.job_title;
-}
-
-function getJobId(
-  job: DiscoveredJob | InventoryJob,
-  isSearchResult: boolean,
-): string {
-  return isSearchResult
-    ? (job as DiscoveredJob).job_id
-    : (job as InventoryJob).id;
-}
-
-function getJobSourceUrl(job: DiscoveredJob | InventoryJob): string | null {
-  return job.source_url ?? null;
-}
-
-function getJobSalary(job: DiscoveredJob | InventoryJob): string {
-  return formatSalary(job.salary_min, job.salary_max, job.currency);
-}
-
-function isInventoryJob(
-  job: DiscoveredJob | InventoryJob,
-): job is InventoryJob {
-  return "job_title" in job;
-}
-
 export default function DiscoverJobsPage({ openJob }: Props) {
-  const [filters, setFilters] = useState<Filters>({
-    query: "",
-    location: "Bengaluru",
-    employment_type: "any",
-    work_mode: "any",
-    days_old: 30,
-  });
+  const [description, setDescription] = useState("");
 
-  const [jobs, setJobs] = useState<DiscoveredJob[]>([]);
+  const [sourceUrl, setSourceUrl] = useState("");
+
+  const [analyzedJob, setAnalyzedJob] = useState<ExtractedJob | null>(null);
+
   const [inventory, setInventory] = useState<InventoryJob[]>([]);
 
-  const [loading, setLoading] = useState(false);
   const [loadingInventory, setLoadingInventory] = useState(true);
 
-  const [savingJob, setSavingJob] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  const [importing, setImporting] = useState(false);
 
   const [error, setError] = useState("");
+
   const [message, setMessage] = useState("");
 
-  const [totalAvailable, setTotalAvailable] = useState(0);
-  const [imported, setImported] = useState(0);
-  const [duplicates, setDuplicates] = useState(0);
-
-  const [page, setPage] = useState(1);
+  // =====================================================
+  // LOAD JOB INVENTORY
+  // =====================================================
 
   const loadInventory = useCallback(async () => {
     setLoadingInventory(true);
 
     try {
-      const response = await getDiscoveredJobs(50, 0);
+      const response = await getDiscoveredJobs(100, 0);
 
       setInventory(response.jobs ?? []);
     } catch (err) {
@@ -159,115 +116,102 @@ export default function DiscoverJobsPage({ openJob }: Props) {
     void loadInventory();
   }, [loadInventory]);
 
-  const updateFilter = (key: keyof Filters, value: string | number) => {
-    setFilters((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
-  };
+  // =====================================================
+  // ANALYZE JOB DESCRIPTION
+  // =====================================================
 
-  const searchJobs = async (requestedPage = 1) => {
-    if (filters.query.trim().length < 2) {
-      setError("Enter at least two characters to search.");
+  const analyzeJob = async () => {
+    if (description.trim().length < 50) {
+      setError("Enter a job description containing at least 50 characters.");
+
       return;
     }
 
-    setLoading(true);
     setError("");
     setMessage("");
 
+    setAnalyzing(true);
+
+    setAnalyzedJob(null);
+
     try {
-      const response = await discoverJobs({
-        query: filters.query.trim(),
-        location: filters.location.trim() || undefined,
-        page: requestedPage,
-        per_page: PAGE_SIZE,
-        days_old: filters.days_old,
-        employment_type:
-          filters.employment_type === "any"
-            ? undefined
-            : filters.employment_type,
-        work_mode: filters.work_mode === "any" ? undefined : filters.work_mode,
-      });
+      const result = await analyzeJobDescription(description.trim());
 
-      setJobs(response.jobs ?? []);
-      setTotalAvailable(response.total_available ?? 0);
-      setImported(response.imported ?? 0);
-      setDuplicates(response.duplicates ?? 0);
-      setPage(requestedPage);
+      setAnalyzedJob(result);
 
-      setMessage(
-        `${response.imported ?? 0} new jobs imported, ${
-          response.duplicates ?? 0
-        } duplicates found.`,
+      setMessage("Job description analyzed successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to analyze this job description.",
       );
-
-      await loadInventory();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to search jobs.");
     } finally {
-      setLoading(false);
+      setAnalyzing(false);
     }
   };
 
-  const saveJob = async (jobId: string) => {
-    setSavingJob(jobId);
+  // =====================================================
+  // IMPORT JOB
+  // =====================================================
+
+  const handleImportJob = async () => {
+    if (!analyzedJob) {
+      return;
+    }
+
     setError("");
     setMessage("");
 
+    setImporting(true);
+
     try {
-      await saveDiscoveredJob(jobId);
+      await importJob(analyzedJob, sourceUrl.trim() || undefined);
 
-      setJobs((previous) => previous.filter((job) => job.job_id !== jobId));
+      setMessage("Job successfully imported into your inventory.");
 
-      setMessage("Job saved successfully.");
+      setDescription("");
+
+      setSourceUrl("");
+
+      setAnalyzedJob(null);
 
       await loadInventory();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save this job.");
+      setError(
+        err instanceof Error ? err.message : "Unable to import this job.",
+      );
     } finally {
-      setSavingJob(null);
+      setImporting(false);
     }
   };
 
-  const renderJobCard = (
-    job: DiscoveredJob | InventoryJob,
-    isSearchResult: boolean,
-  ) => {
-    const id = getJobId(job, isSearchResult);
-    const title = getJobTitle(job);
-    const company = getJobCompany(job);
-    const location = job.location;
-    const sourceUrl = getJobSourceUrl(job);
-    const salary = getJobSalary(job);
+  // =====================================================
+  // JOB CARD
+  // =====================================================
 
-    const alreadySaved = isInventoryJob(job) && Boolean(job.is_saved);
+  const renderJobCard = (job: InventoryJob) => {
+    const salary = formatSalary(job.salary_min, job.salary_max, job.currency);
 
-    const postedDate =
-      "posted_at" in job
-        ? formatDate(job.posted_at)
-        : formatDate(job.created_at);
+    const postedDate = formatDate(job.posted_at ?? job.created_at);
 
     return (
-      <article
-        className="jp-discovery-card"
-        key={`${id}-${isSearchResult ? "search" : "inventory"}`}
-      >
+      <article className="jp-discovery-card" key={job.id}>
         <div className="jp-discovery-card-main">
           <div className="jp-discovery-company-icon">
             <BriefcaseBusiness size={19} />
           </div>
 
           <div className="jp-discovery-job-info">
-            <h3>{title}</h3>
+            <h3>{job.job_title}</h3>
 
             <div className="jp-discovery-meta">
-              {company && <span>{company}</span>}
+              {job.company_name && <span>{job.company_name}</span>}
 
-              {location && (
+              {job.location && (
                 <span>
                   <MapPin size={12} />
-                  {location}
+                  {job.location}
                 </span>
               )}
 
@@ -276,18 +220,10 @@ export default function DiscoverJobsPage({ openJob }: Props) {
 
             <div className="jp-discovery-salary">{salary}</div>
 
-            {isSearchResult && (
-              <small className="jp-discovery-source">
-                Adzuna listing · Description may be incomplete
-              </small>
-            )}
-
-            {!isSearchResult && alreadySaved && (
-              <span className="jp-discovery-saved">
-                <CheckCircle2 size={12} />
-                Saved to your opportunities
-              </span>
-            )}
+            <span className="jp-discovery-saved">
+              <CheckCircle2 size={12} />
+              Imported into JobPilot
+            </span>
           </div>
         </div>
 
@@ -295,35 +231,18 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           <button
             type="button"
             className="jp-secondary-button"
-            onClick={() => openJob(id)}
+            onClick={() => openJob(job.id)}
           >
             View details
           </button>
 
-          {isSearchResult && (
-            <button
-              type="button"
-              className="jp-secondary-button"
-              disabled={savingJob === id}
-              onClick={() => void saveJob(id)}
-            >
-              {savingJob === id ? (
-                <RefreshCw size={14} className="jp-spin" />
-              ) : (
-                <Bookmark size={14} />
-              )}
-
-              {savingJob === id ? "Saving..." : "Save"}
-            </button>
-          )}
-
-          {sourceUrl && (
+          {job.source_url && (
             <a
               className="jp-discovery-external"
-              href={sourceUrl}
+              href={job.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open original posting for ${title}`}
+              aria-label={`Open original posting for ${job.job_title}`}
               title="Open original job posting"
             >
               <ExternalLink size={15} />
@@ -334,110 +253,88 @@ export default function DiscoverJobsPage({ openJob }: Props) {
     );
   };
 
+  // =====================================================
+  // RENDER
+  // =====================================================
+
   return (
     <div className="jp-page jp-discovery-page">
       <JobPilotPageHeader
         eyebrow="OPPORTUNITIES / DISCOVERY"
         title="Discover jobs."
-        description="Search job opportunities and import them directly into your JobPilot inventory."
+        description="Import opportunities from company career pages and other job sources using AI-powered job analysis."
       />
 
-      {/* SEARCH FILTERS */}
+      {/* =================================================
+          MANUAL JOB IMPORT
+      ================================================= */}
 
       <section className="jp-discovery-search">
-        <div className="jp-discovery-search-grid">
+        <div className="jp-section-title">
+          <div>
+            <span>JOB IMPORT</span>
+
+            <h2>Add a job opportunity</h2>
+          </div>
+
+          <Sparkles size={20} />
+        </div>
+
+        <div className="jp-manual-import-form">
           <label>
-            Job title or skills
+            Original job posting URL
             <input
-              value={filters.query}
-              onChange={(event) => updateFilter("query", event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  void searchJobs(1);
-                }
-              }}
-              placeholder="Python FastAPI React Developer"
+              type="url"
+              value={sourceUrl}
+              onChange={(event) => setSourceUrl(event.target.value)}
+              placeholder="https://careers.company.com/jobs/123"
+              disabled={analyzing || importing}
             />
           </label>
 
           <label>
-            Location
-            <input
-              value={filters.location}
-              onChange={(event) => updateFilter("location", event.target.value)}
-              placeholder="Bengaluru, India"
+            Job description
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Paste the complete job description here..."
+              maxLength={30000}
+              disabled={analyzing || importing}
             />
+            <small>
+              {description.length.toLocaleString("en-IN")} / 30,000 characters
+            </small>
           </label>
 
-          <label>
-            Employment type
-            <select
-              value={filters.employment_type}
-              onChange={(event) =>
-                updateFilter("employment_type", event.target.value)
+          <div className="jp-discovery-import-actions">
+            <button
+              type="button"
+              className="jp-primary-button"
+              onClick={() => void analyzeJob()}
+              disabled={
+                analyzing || importing || description.trim().length < 50
               }
             >
-              <option value="any">Any type</option>
-              <option value="full_time">Full-time</option>
-              <option value="part_time">Part-time</option>
-              <option value="permanent">Permanent</option>
-              <option value="contract">Contract</option>
-            </select>
-          </label>
+              {analyzing ? (
+                <RefreshCw size={15} className="jp-spin" />
+              ) : (
+                <Sparkles size={15} />
+              )}
 
-          <label>
-            Work mode
-            <select
-              value={filters.work_mode}
-              onChange={(event) =>
-                updateFilter("work_mode", event.target.value)
-              }
-            >
-              <option value="any">Any mode</option>
-              <option value="remote">Remote</option>
-              <option value="hybrid">Hybrid</option>
-              <option value="onsite">Onsite</option>
-            </select>
-          </label>
-
-          <label>
-            Posted within
-            <select
-              value={filters.days_old}
-              onChange={(event) =>
-                updateFilter("days_old", Number(event.target.value))
-              }
-            >
-              <option value={7}>7 days</option>
-              <option value={14}>14 days</option>
-              <option value={30}>30 days</option>
-              <option value={60}>60 days</option>
-              <option value={90}>90 days</option>
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="jp-primary-button jp-discovery-search-button"
-            disabled={loading}
-            onClick={() => void searchJobs(1)}
-          >
-            {loading ? (
-              <RefreshCw size={15} className="jp-spin" />
-            ) : (
-              <Search size={15} />
-            )}
-
-            {loading ? "Searching..." : "Search jobs"}
-          </button>
+              {analyzing ? "Analyzing..." : "Analyze job description"}
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* FEEDBACK */}
+      {/* =================================================
+          FEEDBACK
+      ================================================= */}
 
       {error && (
         <div className="jp-discovery-alert error">
           <AlertCircle size={16} />
+
           <span>{error}</span>
         </div>
       )}
@@ -445,82 +342,191 @@ export default function DiscoverJobsPage({ openJob }: Props) {
       {message && (
         <div className="jp-discovery-alert success">
           <CheckCircle2 size={16} />
+
           <span>{message}</span>
         </div>
       )}
 
-      {/* SEARCH RESULTS */}
+      {/* =================================================
+          ANALYZED JOB PREVIEW
+      ================================================= */}
 
-      {(jobs.length > 0 || loading) && (
+      {analyzedJob && (
         <section className="jp-section">
           <div className="jp-section-title">
             <div>
-              <span>LIVE DISCOVERY</span>
+              <span>AI ANALYSIS</span>
 
-              <h2>
-                {totalAvailable.toLocaleString("en-IN")} opportunities found
-              </h2>
+              <h2>Extracted job information</h2>
             </div>
 
-            <span className="jp-discovery-result-count">
-              {imported} imported · {duplicates} duplicates
-            </span>
+            <CheckCircle2 size={20} />
           </div>
 
-          {loading ? (
-            <div className="jp-empty-state">
-              <RefreshCw size={22} className="jp-spin" />
-              <p>Searching available opportunities...</p>
+          <article className="jp-discovery-card">
+            <div className="jp-discovery-card-main">
+              <div className="jp-discovery-company-icon">
+                <BriefcaseBusiness size={19} />
+              </div>
+
+              <div className="jp-discovery-job-info">
+                <h3>{analyzedJob.job_title}</h3>
+
+                <div className="jp-discovery-meta">
+                  {analyzedJob.company_name && (
+                    <span>{analyzedJob.company_name}</span>
+                  )}
+
+                  {analyzedJob.location && (
+                    <span>
+                      <MapPin size={12} />
+                      {analyzedJob.location}
+                    </span>
+                  )}
+                </div>
+
+                <div className="jp-discovery-salary">
+                  {formatSalary(
+                    analyzedJob.salary_min,
+                    analyzedJob.salary_max,
+                    analyzedJob.currency,
+                  )}
+                </div>
+              </div>
             </div>
-          ) : (
-            <div className="jp-discovery-list">
-              {jobs.map((job) => renderJobCard(job, true))}
+          </article>
+
+          {/* JOB FACTS */}
+
+          <div className="jp-job-facts">
+            <div>
+              <span>EMPLOYMENT TYPE</span>
+
+              <strong>{analyzedJob.employment_type || "Not specified"}</strong>
+            </div>
+
+            <div>
+              <span>EXPERIENCE</span>
+
+              <strong>
+                {analyzedJob.experience_min != null ||
+                analyzedJob.experience_max != null
+                  ? `${analyzedJob.experience_min ?? "?"}–${analyzedJob.experience_max ?? "?"} years`
+                  : "Not specified"}
+              </strong>
+            </div>
+
+            <div>
+              <span>REQUIRED SKILLS</span>
+
+              <strong>{analyzedJob.required_skills.length}</strong>
+            </div>
+          </div>
+
+          {/* SKILLS */}
+
+          <div className="jp-job-skill-groups">
+            <div>
+              <h3>Required skills</h3>
+
+              <div className="jp-job-tags">
+                {analyzedJob.required_skills.length > 0 ? (
+                  analyzedJob.required_skills.map((skill) => (
+                    <span key={skill}>{skill}</span>
+                  ))
+                ) : (
+                  <small>No skills extracted</small>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <h3>Preferred skills</h3>
+
+              <div className="jp-job-tags jp-job-tags-muted">
+                {analyzedJob.preferred_skills.length > 0 ? (
+                  analyzedJob.preferred_skills.map((skill) => (
+                    <span key={skill}>{skill}</span>
+                  ))
+                ) : (
+                  <small>No preferred skills extracted</small>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* RESPONSIBILITIES */}
+
+          {analyzedJob.responsibilities.length > 0 && (
+            <div className="jp-job-list">
+              <h3>Responsibilities</h3>
+
+              <ul>
+                {analyzedJob.responsibilities.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
             </div>
           )}
 
-          {!loading && jobs.length > 0 && (
-            <div className="jp-discovery-pagination">
-              <button
-                type="button"
-                className="jp-secondary-button"
-                disabled={page <= 1}
-                onClick={() => void searchJobs(page - 1)}
-              >
-                Previous
-              </button>
+          {/* QUALIFICATIONS */}
 
-              <span>Page {page}</span>
+          {analyzedJob.qualifications.length > 0 && (
+            <div className="jp-job-list">
+              <h3>Qualifications</h3>
 
-              <button
-                type="button"
-                className="jp-secondary-button"
-                disabled={
-                  jobs.length < PAGE_SIZE ||
-                  page >= MAX_PAGE ||
-                  page * PAGE_SIZE >= totalAvailable
-                }
-                onClick={() => void searchJobs(page + 1)}
-              >
-                Next
-              </button>
+              <ul>
+                {analyzedJob.qualifications.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
             </div>
           )}
 
-          {!loading && jobs.length === 0 && (
-            <div className="jp-empty-state">
-              No matching opportunities were returned for this page.
-            </div>
-          )}
+          {/* IMPORT */}
+
+          <div className="jp-discovery-import-actions">
+            <button
+              type="button"
+              className="jp-primary-button"
+              onClick={() => void handleImportJob()}
+              disabled={importing || analyzing}
+            >
+              {importing ? (
+                <RefreshCw size={15} className="jp-spin" />
+              ) : (
+                <Plus size={15} />
+              )}
+
+              {importing ? "Importing..." : "Import into JobPilot"}
+            </button>
+
+            <button
+              type="button"
+              className="jp-secondary-button"
+              onClick={() => {
+                setAnalyzedJob(null);
+                setError("");
+                setMessage("");
+              }}
+              disabled={importing}
+            >
+              Discard
+            </button>
+          </div>
         </section>
       )}
 
-      {/* INVENTORY */}
+      {/* =================================================
+          JOB INVENTORY
+      ================================================= */}
 
       <section className="jp-section">
         <div className="jp-section-title">
           <div>
             <span>YOUR INVENTORY</span>
-            <h2>Discovered opportunities</h2>
+
+            <h2>Imported opportunities</h2>
           </div>
 
           <button
@@ -540,31 +546,30 @@ export default function DiscoverJobsPage({ openJob }: Props) {
         {loadingInventory ? (
           <div className="jp-empty-state">
             <RefreshCw size={19} className="jp-spin" />
-            Loading your job inventory...
+
+            <p>Loading your job inventory...</p>
           </div>
         ) : inventory.length > 0 ? (
           <div className="jp-discovery-list">
-            {inventory.map((job) => renderJobCard(job, false))}
+            {inventory.map(renderJobCard)}
           </div>
         ) : (
           <div className="jp-empty-state">
             <Search size={28} />
 
-            <h3>No jobs in your inventory yet</h3>
+            <h3>No imported jobs yet</h3>
 
             <p>
-              Search for a role above. Discovered jobs will appear in your
-              JobPilot inventory.
+              Paste a job description above to analyze and import your first
+              opportunity.
             </p>
           </div>
         )}
       </section>
 
-      {/* ATTRIBUTION */}
-
       <p className="jp-discovery-attribution">
-        Job listings provided by Adzuna. Open the original posting to review the
-        complete job description and application requirements.
+        JobPilot supports manual job imports. Always review the original posting
+        and its application requirements before applying.
       </p>
     </div>
   );

@@ -1,7 +1,9 @@
 import { apiClient } from "./client";
 
+import type { ExtractedJob } from "./jobpilotAI";
+
 // =========================================================
-// CAREER PROFILE API
+// CAREER PROFILE TYPES
 // =========================================================
 
 export interface CareerProfileData {
@@ -58,6 +60,7 @@ export interface CareerProfileData {
   }[];
 
   certifications: string[];
+
   links: Record<string, string>;
 }
 
@@ -75,72 +78,79 @@ interface CareerProfileResponse {
 }
 
 // =========================================================
-// JOB DISCOVERY TYPES
+// JOB INVENTORY TYPES
 // =========================================================
-
-export interface DiscoveredJob {
-  job_id: string;
-  created: boolean;
-  duplicate: boolean;
-  title: string;
-  company: string | null;
-  location: string | null;
-  source_url: string;
-  posted_at: string | null;
-  salary_min: number | null;
-  salary_max: number | null;
-  currency: string | null;
-  description_partial: boolean;
-}
-
-export interface DiscoverJobsRequest {
-  query: string;
-  location?: string;
-  page?: number;
-  per_page?: number;
-  days_old?: number;
-  employment_type?: string;
-  work_mode?: string;
-}
-
-export interface DiscoverJobsResponse {
-  success: boolean;
-  provider: string;
-  total_available: number;
-  imported: number;
-  duplicates: number;
-  skipped: number;
-  page: number;
-  per_page: number;
-  attribution: string;
-  jobs: DiscoveredJob[];
-}
 
 export interface InventoryJob {
   id: string;
+
   job_id?: string;
+
   job_title: string;
+
   company_name: string | null;
+
   location: string | null;
+
   description?: string | null;
+
   source: string;
+
   source_url: string | null;
+
   employment_type?: string | null;
+
+  experience_min?: number | null;
+
+  experience_max?: number | null;
+
   salary_min: number | null;
+
   salary_max: number | null;
+
   currency: string | null;
+
   is_saved: boolean;
+
+  status?: string | null;
+
   posted_at?: string | null;
+
   created_at?: string;
+
   updated_at?: string;
 }
 
 export interface JobListResponse {
   success: boolean;
+
   jobs: InventoryJob[];
+
   total: number;
+
   limit: number;
+
   offset: number;
+}
+
+// =========================================================
+// JOB IMPORT TYPES
+// =========================================================
+
+export interface JobImportResponse {
+  success: boolean;
+
+  job_id?: string;
+
+  id?: string;
+
+  created?: boolean;
+
+  duplicate?: boolean;
+
+  message?: string;
+
+  [key: string]: unknown;
 }
 
 // =========================================================
@@ -149,23 +159,37 @@ export interface JobListResponse {
 
 export interface OriginalResume {
   id: string;
+
   original_filename: string;
+
   mime_type: string;
+
   size_bytes: number;
+
   storage_path: string;
+
   created_at: string;
+
   updated_at: string;
+
   signed_url: string | null;
 }
 
 export interface TailoredResume {
   id: string;
+
   company_name: string;
+
   job_id: string;
+
   storage_path: string;
+
   original_filename: string;
+
   size_bytes: number;
+
   created_at: string;
+
   signed_url: string | null;
 }
 
@@ -186,22 +210,8 @@ interface DeleteResumeResponse {
 }
 
 // =========================================================
-// JOB DISCOVERY API
+// JOB INVENTORY API
 // =========================================================
-
-export async function discoverJobs(
-  filters: DiscoverJobsRequest,
-): Promise<DiscoverJobsResponse> {
-  const response = await apiClient.get<DiscoverJobsResponse>(
-    "/jobpilot/jobs/discover",
-    {
-      params: filters,
-      timeout: 45_000,
-    },
-  );
-
-  return response.data;
-}
 
 export async function getDiscoveredJobs(
   limit = 30,
@@ -217,9 +227,51 @@ export async function getDiscoveredJobs(
   return response.data;
 }
 
+// =========================================================
+// IMPORT JOB
+// =========================================================
+
+export async function importJob(
+  job: ExtractedJob,
+  sourceUrl?: string,
+): Promise<JobImportResponse> {
+  const response = await apiClient.post<JobImportResponse>(
+    "/jobpilot/jobs/import",
+    {
+      source: "manual",
+
+      source_url: sourceUrl || null,
+
+      job,
+
+      raw_metadata: {
+        imported_from: "jobpilot_manual_import",
+      },
+    },
+  );
+
+  return response.data;
+}
+
+// =========================================================
+// SAVE JOB
+// =========================================================
+
 export async function saveDiscoveredJob(jobId: string) {
   const response = await apiClient.patch(`/jobpilot/jobs/${jobId}`, {
     is_saved: true,
+  });
+
+  return response.data;
+}
+
+// =========================================================
+// UPDATE JOB STATUS
+// =========================================================
+
+export async function updateJobStatus(jobId: string, status: string) {
+  const response = await apiClient.patch(`/jobpilot/jobs/${jobId}`, {
+    status,
   });
 
   return response.data;
@@ -319,7 +371,9 @@ export async function uploadTailoredResume(
   const formData = new FormData();
 
   formData.append("file", file);
+
   formData.append("company_name", companyName);
+
   formData.append("job_id", jobId);
 
   const response = await apiClient.post<SingleTailoredResumeResponse>(
