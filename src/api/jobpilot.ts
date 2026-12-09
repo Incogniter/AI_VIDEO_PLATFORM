@@ -7,6 +7,8 @@ import type {
 } from "./jobpilotAI";
 
 export interface PublicDiscoveredJob {
+  job_id?: string;
+
   title: string;
   company: string | null;
   location: string | null;
@@ -50,6 +52,10 @@ export interface JobDiscoveryResponse {
 
   diagnostics?: DiscoveryDiagnostics;
   warnings?: string[];
+
+  cached?: boolean;
+  discovery_run_id?: string;
+  cache_expires_at?: string;
 }
 
 // =========================================================
@@ -329,6 +335,7 @@ export async function getDiscoveredJobs(
 export async function discoverPublicJobs(
   postedAfter: string,
   postedBefore: string,
+  forceRefresh = false,
 ): Promise<JobDiscoveryResponse> {
   const response = await apiClient.get<JobDiscoveryResponse>(
     "/jobpilot/discover",
@@ -336,6 +343,7 @@ export async function discoverPublicJobs(
       params: {
         posted_after: postedAfter,
         posted_before: postedBefore,
+        force_refresh: forceRefresh,
       },
       timeout: 120_000,
     },

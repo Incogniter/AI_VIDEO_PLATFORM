@@ -322,46 +322,54 @@ export default function DiscoverJobsPage({ openJob }: Props) {
   // PUBLIC JOB DISCOVERY
   // =====================================================
 
-  const handleDiscoverJobs = async () => {
-    setError("");
-    setMessage("");
-    setDiscovery(null);
+const handleDiscoverJobs = async (forceRefresh = false) => {
+  setError("");
+  setMessage("");
 
-    if (!postedAfter || !postedBefore) {
-      setError("Select both start and end dates.");
-      return;
+  if (!postedAfter || !postedBefore) {
+    setError("Select both start and end dates.");
+    return;
+  }
+
+  if (postedAfter > postedBefore) {
+    setError("Start date cannot be after end date.");
+    return;
+  }
+
+  if (postedBefore > getLocalDate(new Date())) {
+    setError("End date cannot be in the future.");
+    return;
+  }
+
+  setDiscovering(true);
+
+  try {
+    const result = await discoverPublicJobs(
+      postedAfter,
+      postedBefore,
+      forceRefresh,
+    );
+    setDiscovery(result);
+
+    if (result.total > 0) {
+      setMessage(
+        result.cached
+          ? `Loaded ${result.total} saved results from your previous search.`
+          : `Fresh search completed. Found ${result.total} matching jobs.`,
+      );
+    } else {
+      setMessage(
+        result.cached
+          ? "Loaded cached results. No matching jobs were found."
+          : "Fresh search completed. No matching jobs were found.",
+      );
     }
-
-    if (postedAfter > postedBefore) {
-      setError("Start date cannot be after end date.");
-      return;
-    }
-
-    if (postedBefore > getLocalDate(new Date())) {
-      setError("End date cannot be in the future.");
-      return;
-    }
-
-    setDiscovering(true);
-
-    try {
-      const result = await discoverPublicJobs(postedAfter, postedBefore);
-
-      setDiscovery(result);
-
-      if (result.total > 0) {
-        setMessage(
-          `Found ${result.total} matching LinkedIn job${result.total === 1 ? "" : "s"}.`,
-        );
-      } else {
-        setMessage("Search completed. No matching jobs were found.");
-      }
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setDiscovering(false);
-    }
-  };
+  } catch (err) {
+    setError(getErrorMessage(err));
+  } finally {
+    setDiscovering(false);
+  }
+};
 
   // =====================================================
   // IMPORT PUBLIC JOB
@@ -777,6 +785,19 @@ export default function DiscoverJobsPage({ openJob }: Props) {
                 locations in Career Profile.
               </p>
             </div>
+          )}
+          {discovery.cached !== undefined && (
+            <small>
+              {discovery.cached
+                ? `Cached results · Expires ${
+                    discovery.cache_expires_at
+                      ? new Date(discovery.cache_expires_at).toLocaleString(
+                          "en-IN",
+                        )
+                      : "within 6 hours"
+                  }`
+                : "Fresh search results"}
+            </small>
           )}
         </section>
       )}
