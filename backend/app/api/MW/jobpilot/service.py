@@ -60,7 +60,6 @@ def _storage_object_url(path: str) -> str:
 
 
 def _upload_object(path: str, data: bytes) -> None:
-
     try:
         response = httpx.post(
             _storage_object_url(path),
@@ -70,18 +69,24 @@ def _upload_object(path: str, data: bytes) -> None:
                 "x-upsert": "true",
             },
             content=data,
-            timeout=60,
+            timeout=300,
         )
+
+        if response.is_error:
+            logger.error(
+                "JobPilot Storage upload rejected: status=%s body=%s",
+                response.status_code,
+                response.text[:1000],
+            )
 
         response.raise_for_status()
 
     except httpx.HTTPError as exc:
-
         logger.exception("JobPilot Storage upload failed")
 
         raise HTTPException(
             status_code=502,
-            detail="Could not upload the PDF to secure storage."
+            detail="Could not upload the PDF to secure storage.",
         ) from exc
 
 
