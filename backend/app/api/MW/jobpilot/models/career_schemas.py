@@ -171,17 +171,6 @@ class CareerProfile(BaseModel):
         extra="forbid",
     )
 
-    def validate_salary_range(self):
-        if (
-            self.expected_salary_min is not None
-            and self.expected_salary_max is not None
-            and self.expected_salary_min > self.expected_salary_max
-        ):
-            raise ValueError(
-                "Minimum expected salary cannot exceed maximum salary."
-            )
-
-        return self
     @model_validator(mode="after")
     def check_salary_range(self):
         if (
