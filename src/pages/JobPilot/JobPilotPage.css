@@ -5,7 +5,6 @@
 .jobpilot-setup,
 .jobpilot-page {
   color: #f1f3ed;
-  min-height: calc(100vh - 110px);
   font-family: inherit;
 }
 
@@ -38,12 +37,6 @@
 /* =========================================
    SETUP HEADER
 ========================================= */
-
-.jobpilot-setup {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 22px 0 56px;
-}
 
 .jobpilot-setup-topline {
   display: flex;
