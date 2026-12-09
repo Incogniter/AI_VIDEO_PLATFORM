@@ -732,3 +732,223 @@
     padding: 8px;
   }
 }
+.jp-discovery-search {
+  padding: 17px;
+  border: 1px solid #303a32;
+  border-radius: 12px;
+  background: #171d19;
+}
+
+.jp-discovery-search-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.jp-discovery-search-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b5beb3;
+  font-size: 10px;
+}
+
+.jp-discovery-search-grid input,
+.jp-discovery-search-grid select {
+  width: 100%;
+  min-height: 39px;
+  padding: 10px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  outline: none;
+  background: #111713;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 11px;
+}
+
+.jp-discovery-search-grid input:focus,
+.jp-discovery-search-grid select:focus {
+  border-color: #a5ca61;
+}
+
+.jp-discovery-search-button {
+  align-self: end;
+  min-height: 39px;
+}
+
+.jp-discovery-alert {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.jp-discovery-alert.error {
+  border: 1px solid #743d3d;
+  background: #451e1e;
+  color: #ffb4b4;
+}
+
+.jp-discovery-alert.success {
+  border: 1px solid #3c5a31;
+  background: #1b301b;
+  color: #c7f36b;
+}
+
+.jp-discovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jp-discovery-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px;
+  border: 1px solid #303a32;
+  border-radius: 10px;
+  background: #171d19;
+}
+
+.jp-discovery-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.jp-discovery-company-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #c7f36b17;
+  color: #c7f36b;
+}
+
+.jp-discovery-job-info {
+  min-width: 0;
+}
+
+.jp-discovery-job-info h3 {
+  margin: 0;
+  color: #f1f3ed;
+  font-size: 13px;
+}
+
+.jp-discovery-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 7px;
+  color: #a6b0a5;
+  font-size: 10px;
+}
+
+.jp-discovery-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.jp-discovery-salary {
+  margin-top: 8px;
+  color: #c7f36b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.jp-discovery-source {
+  display: block;
+  margin-top: 6px;
+  color: #829080;
+  font-size: 9px;
+}
+
+.jp-discovery-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.jp-discovery-external {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  color: #c7f36b;
+}
+
+.jp-discovery-saved {
+  color: #c7f36b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.jp-discovery-result-count,
+.jp-discovery-attribution {
+  color: #929e91;
+  font-size: 10px;
+}
+
+.jp-discovery-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  margin-top: 15px;
+  color: #a6b0a5;
+  font-size: 10px;
+}
+
+.jp-spin {
+  animation: jp-spin 1s linear infinite;
+}
+
+@keyframes jp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jp-discovery-attribution {
+  display: block;
+  margin-top: 18px;
+  line-height: 1.6;
+}
+
+@media (max-width: 700px) {
+  .jp-discovery-search {
+    padding: 11px;
+  }
+
+  .jp-discovery-search-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .jp-discovery-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 11px;
+  }
+
+  .jp-discovery-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .jp-discovery-actions .jp-secondary-button {
+    min-height: 32px;
+  }
+}
