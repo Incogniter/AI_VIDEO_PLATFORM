@@ -36,7 +36,12 @@ from app.api.LLM.client import (
     LLMProviderError,
     LLMResponseError,
 )
+from app.api.MW.jobpilot.models.career_schemas import CareerProfile
 
+from app.api.MW.jobpilot.career_service import (
+    get_career_profile,
+    save_career_profile,
+)
 from app.api.LLM.job.extractor import (
     extract_job_description,
 )
@@ -356,3 +361,44 @@ def remove_tailored_resume(
         str(user["id"]),
         resume_id,
     )
+# =========================================================
+# CAREER PROFILE
+# =========================================================
+
+@router.get("/career-profile")
+def read_career_profile(
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    profile = get_career_profile(
+        db,
+        str(user["id"]),
+    )
+
+    return {
+        "success": True,
+        "profile": profile,
+    }
+
+
+@router.put("/career-profile")
+def update_career_profile(
+    payload: CareerProfile,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    profile = save_career_profile(
+        db,
+        str(user["id"]),
+        payload,
+    )
+
+    return {
+        "success": True,
+        "message": "Career profile saved successfully.",
+        "profile": profile,
+    }
