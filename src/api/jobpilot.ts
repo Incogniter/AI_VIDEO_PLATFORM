@@ -1,6 +1,10 @@
 import { apiClient } from "./client";
 
-import type { ExtractedJob } from "./jobpilotAI";
+import type {
+  ExtractedJob,
+  JobMatchResult,
+  TailoredResumeContent,
+} from "./jobpilotAI";
 
 // =========================================================
 // CAREER PROFILE TYPES
@@ -197,6 +201,65 @@ interface DeleteResumeResponse {
 }
 
 // =========================================================
+// PERSISTENT JOB MATCHING TYPES
+// =========================================================
+
+export interface SavedJobMatchResponse {
+  success: boolean;
+  cached: boolean;
+  job_id: string;
+
+  match: JobMatchResult;
+
+  auto_tailoring: {
+    eligible: boolean;
+    threshold: number;
+    status: string;
+  };
+}
+
+// =========================================================
+// GENERATED TAILORED RESUME TYPES
+// =========================================================
+
+export interface GeneratedTailoredResume {
+  id: string;
+
+  company_name: string;
+
+  job_id: string | null;
+
+  job_uuid: string | null;
+
+  match_score: number;
+
+  tailored_content: TailoredResumeContent;
+
+  changes_summary: string[];
+
+  status: string;
+
+  storage_path: string;
+
+  original_filename: string;
+
+  size_bytes: number;
+
+  created_at: string;
+
+  updated_at: string;
+
+  signed_url: string | null;
+
+  cached: boolean;
+}
+
+interface GenerateTailoredResumeResponse {
+  success: boolean;
+  resume: GeneratedTailoredResume;
+}
+
+// =========================================================
 // JOB INVENTORY API
 // =========================================================
 
@@ -271,6 +334,52 @@ export async function updateJobStatus(jobId: string, status: string) {
   });
 
   return response.data;
+}
+
+// =========================================================
+// PERSISTENT JOB MATCHING
+// =========================================================
+
+export async function matchSavedJob(
+  jobId: string,
+  force = false,
+): Promise<SavedJobMatchResponse> {
+  const response = await apiClient.post<SavedJobMatchResponse>(
+    `/jobpilot/jobs/${jobId}/match`,
+    null,
+    {
+      params: {
+        force,
+      },
+    },
+  );
+
+  return response.data;
+}
+
+// =========================================================
+// AUTOMATIC TAILORED PDF GENERATION
+// =========================================================
+
+export async function generateJobTailoredResume(
+  jobId: string,
+  force = false,
+): Promise<GeneratedTailoredResume> {
+  const response = await apiClient.post<GenerateTailoredResumeResponse>(
+    `/jobpilot/jobs/${jobId}/tailor`,
+    null,
+    {
+      params: {
+        force,
+      },
+    },
+  );
+
+  if (!response.data.resume) {
+    throw new Error("The server did not return the generated resume.");
+  }
+
+  return response.data.resume;
 }
 
 // =========================================================

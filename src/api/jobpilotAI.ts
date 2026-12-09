@@ -18,7 +18,7 @@ export interface ExtractedJob {
   preferred_skills: string[];
   responsibilities: string[];
   qualifications: string[];
-  description: string | null;
+  description?: string | null;
 }
 
 export interface JobMatchResult {
