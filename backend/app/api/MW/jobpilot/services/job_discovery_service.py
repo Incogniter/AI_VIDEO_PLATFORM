@@ -4,7 +4,12 @@ import re
 
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import (
+    parse_qsl,
+    urlencode,
+    urlsplit,
+    urlunsplit,
+)
 
 import httpx
 from fastapi import HTTPException
@@ -23,62 +28,343 @@ USER_AGENT = "Mozilla/5.0 (compatible; JobPilot/1.0)"
 
 
 # =========================================================
-# URL VALIDATION
+# JOB SOURCES
 # =========================================================
 
-def is_linkedin_domain(url: str) -> bool:
-    if not isinstance(url, str) or not url.strip():
-        return False
+JOB_SOURCE_DOMAINS = {
+    "linkedin": [
+        "linkedin.com",
+    ],
+    "naukri": [
+        "naukri.com",
+    ],
+    "indeed": [
+        "indeed.com",
+        "indeed.co.in",
+    ],
+    "wellfound": [
+        "wellfound.com",
+    ],
+    "instahyre": [
+        "instahyre.com",
+    ],
+    "foundit": [
+        "foundit.in",
+        "foundit.com",
+        "monster.com",
+    ],
+    "glassdoor": [
+        "glassdoor.com",
+        "glassdoor.co.in",
+    ],
+    "cutshort": [
+        "cutshort.io",
+    ],
+    "hirist": [
+        "hirist.com",
+    ],
+    "iimjobs": [
+        "iimjobs.com",
+    ],
+    "shine": [
+        "shine.com",
+    ],
+    "timesjobs": [
+        "timesjobs.com",
+    ],
+    "greenhouse": [
+        "greenhouse.io",
+    ],
+    "lever": [
+        "lever.co",
+    ],
+    "ashby": [
+        "ashbyhq.com",
+    ],
+    "workday": [
+        "myworkdayjobs.com",
+        "workday.com",
+    ],
+    "smartrecruiters": [
+        "smartrecruiters.com",
+    ],
+}
+
+TRACKING_PARAMETERS = {
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "ref",
+    "referrer",
+    "source",
+    "trk",
+    "trackingid",
+    "lipi",
+}
+
+
+# =========================================================
+# URL HELPERS
+# =========================================================
+
+def get_hostname(url: str) -> str | None:
 
     try:
         parsed = urlsplit(url.strip())
+
         hostname = (parsed.hostname or "").lower()
 
-        return (
-            parsed.scheme.lower() in ("http", "https")
-            and (
-                hostname == "linkedin.com"
-                or hostname.endswith(".linkedin.com")
-            )
-            and not parsed.username
-            and not parsed.password
-            and parsed.port in (None, 80, 443)
-        )
+        if not hostname:
+            return None
+
+        if parsed.scheme.lower() not in ("http", "https"):
+            return None
+
+        if parsed.username or parsed.password:
+            return None
+
+        if parsed.port not in (None, 80, 443):
+            return None
+
+        return hostname
 
     except (ValueError, TypeError):
+        return None
+
+
+def domain_matches(
+    hostname: str,
+    domain: str,
+) -> bool:
+
+    return (
+        hostname == domain
+        or hostname.endswith("." + domain)
+    )
+
+
+def identify_job_source(url: str) -> str:
+
+    hostname = get_hostname(url)
+
+    if not hostname:
+        return "unknown"
+
+    for source, domains in JOB_SOURCE_DOMAINS.items():
+
+        if any(
+            domain_matches(hostname, domain)
+            for domain in domains
+        ):
+            return source
+
+    return "company_careers"
+
+
+# =========================================================
+# JOB URL VALIDATION
+# =========================================================
+
+def is_known_job_board_url(url: str) -> bool:
+
+    hostname = get_hostname(url)
+
+    if not hostname:
         return False
 
+    parsed = urlsplit(url.strip())
+    path = parsed.path.lower().rstrip("/")
 
-def is_linkedin_job(url: str) -> bool:
-    if not is_linkedin_domain(url):
-        return False
+    query = dict(
+        parse_qsl(parsed.query)
+    )
 
-    try:
-        parsed = urlsplit(url.strip())
+    source = identify_job_source(url)
 
+    if source == "linkedin":
         return bool(
             re.fullmatch(
-                r"/jobs/view/[^/]+/?",
-                parsed.path,
+                r"/jobs/view/[^/]+",
+                path,
             )
         )
 
-    except (ValueError, TypeError):
+    if source == "naukri":
+        return (
+            "/job-listings-" in path
+            or re.search(r"/jobs/[^/]+", path) is not None
+        )
+
+    if source == "indeed":
+        return (
+            path.endswith("/viewjob")
+            and bool(query.get("jk"))
+        )
+
+    if source == "wellfound":
+        return (
+            path.startswith("/jobs/")
+            and len(path.split("/")) >= 3
+        )
+
+    if source == "instahyre":
+        return (
+            "/job/" in path
+            or "/jobs/" in path
+        )
+
+    if source == "foundit":
+        return (
+            "/job/" in path
+            or "/jobs/" in path
+            or "/job-detail/" in path
+        )
+
+    if source == "glassdoor":
+        return (
+            "/job-listing/" in path
+            or "/job/" in path
+        )
+
+    if source == "cutshort":
+        return (
+            "/job/" in path
+            or "/jobs/" in path
+        )
+
+    if source == "hirist":
+        return (
+            "/j/" in path
+            or "/job/" in path
+        )
+
+    if source == "iimjobs":
+        return (
+            "/j/" in path
+            or "/job/" in path
+        )
+
+    if source == "shine":
+        return (
+            "/job/" in path
+            or "/jobs/" in path
+        )
+
+    if source == "timesjobs":
+        return (
+            "/job-detail/" in path
+            or "/job/" in path
+        )
+
+    if source == "greenhouse":
+        return (
+            "/jobs/" in path
+            and len(path.split("/")) >= 3
+        )
+
+    if source == "lever":
+        return (
+            "/jobs/" in path
+            or len(path.split("/")) >= 3
+        )
+
+    if source == "ashby":
+        return (
+            "/jobs/" in path
+            and len(path.split("/")) >= 3
+        )
+
+    if source == "workday":
+        return "/job/" in path
+
+    if source == "smartrecruiters":
+        return "/job/" in path
+
+    return False
+
+
+def is_company_career_url(url: str) -> bool:
+
+    hostname = get_hostname(url)
+
+    if not hostname:
         return False
-
-
-def normalize_url(url: str) -> str:
-    if not is_linkedin_job(url):
-        raise ValueError("Invalid LinkedIn job URL.")
 
     parsed = urlsplit(url.strip())
 
+    path = parsed.path.lower()
+
+    segments = [
+        segment
+        for segment in path.split("/")
+        if segment
+    ]
+
+    if not segments:
+        return False
+
+    job_path_patterns = (
+        r"^careers?$",
+        r"^jobs?$",
+        r"^openings?$",
+        r"^positions?$",
+        r"^vacancies$",
+        r"^job-details?$",
+        r"^job-postings?$",
+    )
+
+    for segment in segments:
+
+        if any(
+            re.fullmatch(pattern, segment)
+            for pattern in job_path_patterns
+        ):
+
+            # Reject general career landing pages.
+            if len(segments) >= 2:
+                return True
+
+    return False
+
+
+def is_job_listing_url(url: str) -> bool:
+
+    if not isinstance(url, str) or not url.strip():
+        return False
+
+    if not get_hostname(url):
+        return False
+
+    if is_known_job_board_url(url):
+        return True
+
+    return is_company_career_url(url)
+
+
+def normalize_url(url: str) -> str:
+
+    if not is_job_listing_url(url):
+        raise ValueError("Invalid job listing URL.")
+
+    parsed = urlsplit(url.strip())
+
+    query_parameters = [
+        (key, value)
+        for key, value in parse_qsl(
+            parsed.query,
+            keep_blank_values=True,
+        )
+        if key.lower() not in TRACKING_PARAMETERS
+    ]
+
     return urlunsplit(
         (
-            "https",
-            "www.linkedin.com",
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
             parsed.path.rstrip("/"),
-            "",
+            urlencode(query_parameters),
             "",
         )
     )
@@ -89,6 +375,7 @@ def normalize_url(url: str) -> str:
 # =========================================================
 
 def parse_posted_date(value: Any) -> date | None:
+
     if value is None or isinstance(value, bool):
         return None
 
@@ -99,6 +386,7 @@ def parse_posted_date(value: Any) -> date | None:
         return value
 
     if isinstance(value, (int, float)):
+
         try:
             timestamp = float(value)
 
@@ -138,6 +426,7 @@ def parse_posted_date(value: Any) -> date | None:
     )
 
     for date_format in formats:
+
         try:
             return datetime.strptime(
                 value,
@@ -178,6 +467,7 @@ def parse_relative_posting_date(
     )
 
     if relative_match:
+
         count = int(relative_match.group("count"))
         unit = relative_match.group("unit").lower()
 
@@ -219,6 +509,7 @@ def parse_relative_posting_date(
     )
 
     if explicit_match:
+
         return parse_posted_date(
             explicit_match.group("date")
         )
@@ -239,6 +530,7 @@ def extract_posted_date(
     )
 
     for field in structured_fields:
+
         published_date = parse_posted_date(
             result.get(field)
         )
@@ -249,12 +541,14 @@ def extract_posted_date(
     metadata = result.get("metadata")
 
     if isinstance(metadata, dict):
+
         for field in (
             "publishedDate",
             "published_date",
             "datePublished",
             "date",
         ):
+
             published_date = parse_posted_date(
                 metadata.get(field)
             )
@@ -281,6 +575,7 @@ def extract_posted_date(
 def build_search_queries(profile: dict) -> list[str]:
 
     if not isinstance(profile, dict):
+
         raise HTTPException(
             status_code=409,
             detail="Career Profile is incomplete.",
@@ -312,6 +607,7 @@ def build_search_queries(profile: dict) -> list[str]:
     )
 
     if not roles:
+
         raise HTTPException(
             status_code=409,
             detail=(
@@ -323,44 +619,56 @@ def build_search_queries(profile: dict) -> list[str]:
     if not locations:
         locations = ["India"]
 
-    combinations = []
+    queries = []
 
     for role in roles:
+
+        safe_role = role.replace('"', " ").strip()
+
+        if not safe_role:
+            continue
+
         for location in locations:
 
-            safe_role = role.replace('"', " ").strip()
-            safe_location = location.replace('"', " ").strip()
+            safe_location = location.replace(
+                '"',
+                " ",
+            ).strip()
 
-            if safe_role and safe_location:
-                combinations.append(
-                    (safe_role, safe_location)
-                )
+            if not safe_location:
+                continue
 
-    if not combinations:
+            # Broad search across job platforms.
+            queries.append(
+                f'"{safe_role}" "{safe_location}" jobs hiring'
+            )
+
+            if len(queries) >= MAX_QUERIES:
+                break
+
+            # Explicitly include major job boards and company careers.
+            queries.append(
+                f'"{safe_role}" "{safe_location}" '
+                "jobs Naukri Indeed Wellfound Instahyre "
+                "company careers"
+            )
+
+            if len(queries) >= MAX_QUERIES:
+                break
+
+        if len(queries) >= MAX_QUERIES:
+            break
+
+    queries = list(dict.fromkeys(queries))
+
+    if not queries:
+
         raise HTTPException(
             status_code=409,
             detail="No valid search queries could be generated.",
         )
 
-    queries = []
-
-    for role, location in combinations:
-
-        queries.append(
-            f'site:linkedin.com/jobs/view "{role}" "{location}"'
-        )
-
-        if len(queries) >= MAX_QUERIES:
-            break
-
-        queries.append(
-            f'"{role}" "{location}" LinkedIn jobs'
-        )
-
-        if len(queries) >= MAX_QUERIES:
-            break
-
-    return list(dict.fromkeys(queries))
+    return queries[:MAX_QUERIES]
 
 
 # =========================================================
@@ -374,13 +682,13 @@ async def search_searxng(
 ) -> dict:
 
     async with semaphore:
+
         try:
-            engine_query = f"!ddg !br !bi {query}"
 
             response = await client.get(
                 f"{SEARXNG_URL}/search",
                 params={
-                    "q": engine_query,
+                    "q": query,
                     "format": "json",
                     "categories": "general",
                     "language": "en",
@@ -393,6 +701,7 @@ async def search_searxng(
             payload = response.json()
 
             if not isinstance(payload, dict):
+
                 raise ValueError(
                     "SearXNG returned an invalid response."
                 )
@@ -400,6 +709,7 @@ async def search_searxng(
             results = payload.get("results", [])
 
             if not isinstance(results, list):
+
                 raise ValueError(
                     "SearXNG returned an invalid results collection."
                 )
@@ -407,6 +717,7 @@ async def search_searxng(
             result_engines = set()
 
             for result in results:
+
                 if not isinstance(result, dict):
                     continue
 
@@ -503,8 +814,62 @@ async def search_searxng(
 
 
 # =========================================================
-# RESULT NORMALIZATION
+# RESULT EXTRACTION
 # =========================================================
+
+def extract_company_name(result: dict) -> str | None:
+
+    metadata = result.get("metadata")
+
+    if isinstance(metadata, dict):
+
+        for field in (
+            "company",
+            "company_name",
+            "organization",
+            "employer",
+        ):
+
+            value = metadata.get(field)
+
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+
+    title = result.get("title") or ""
+
+    if isinstance(title, str):
+
+        match = re.search(
+            r"\s+(?:at|@)\s+(.+?)(?:\s+\|\s+|\s+-\s+LinkedIn)?$",
+            title,
+            re.IGNORECASE,
+        )
+
+        if match:
+            return match.group(1).strip()
+
+    return None
+
+
+def extract_location(result: dict) -> str | None:
+
+    metadata = result.get("metadata")
+
+    if isinstance(metadata, dict):
+
+        for field in (
+            "location",
+            "job_location",
+            "work_location",
+        ):
+
+            value = metadata.get(field)
+
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+
+    return None
+
 
 def normalize_result(result: dict) -> dict | None:
 
@@ -513,7 +878,7 @@ def normalize_result(result: dict) -> dict | None:
 
     url = result.get("url")
 
-    if not isinstance(url, str) or not is_linkedin_job(url):
+    if not isinstance(url, str) or not is_job_listing_url(url):
         return None
 
     title = result.get("title") or ""
@@ -522,6 +887,7 @@ def normalize_result(result: dict) -> dict | None:
         return None
 
     try:
+
         normalized_url = normalize_url(url)
 
     except ValueError:
@@ -534,13 +900,15 @@ def normalize_result(result: dict) -> dict | None:
     if not isinstance(description, str):
         description = ""
 
+    source = identify_job_source(url)
+
     return {
         "title": title.strip(),
-        "company": None,
-        "location": None,
+        "company": extract_company_name(result),
+        "location": extract_location(result),
         "description": description.strip(),
         "url": normalized_url,
-        "source": "linkedin",
+        "source": source,
         "posted_at": (
             posted_date.isoformat()
             if posted_date
@@ -601,6 +969,7 @@ async def discover_jobs(
 ) -> dict:
 
     if posted_after > posted_before:
+
         raise HTTPException(
             status_code=422,
             detail="Start date cannot be after end date.",
@@ -611,10 +980,6 @@ async def discover_jobs(
     semaphore = asyncio.Semaphore(
         MAX_CONCURRENT_SEARCHES
     )
-
-    # -----------------------------------------------------
-    # Execute career searches
-    # -----------------------------------------------------
 
     async with httpx.AsyncClient(
         timeout=SEARCH_TIMEOUT,
@@ -635,10 +1000,6 @@ async def discover_jobs(
             ]
         )
 
-        # -------------------------------------------------
-        # Generic connectivity probe
-        # -------------------------------------------------
-
         connectivity_probe = None
 
         has_results = any(
@@ -649,11 +1010,6 @@ async def discover_jobs(
 
         if not has_results:
 
-            logger.warning(
-                "JobPilot received zero results. "
-                "Running generic search probe."
-            )
-
             connectivity_probe = await search_searxng(
                 client,
                 "software engineer jobs India",
@@ -661,19 +1017,20 @@ async def discover_jobs(
             )
 
     # -----------------------------------------------------
-    # Diagnostics initialization
+    # Diagnostics
     # -----------------------------------------------------
 
     successful_queries = 0
     failed_queries = []
 
     total_raw_results = 0
+    accepted_by_source = {}
+
     linkedin_domain_results = 0
     linkedin_job_url_results = 0
 
     missing_url_results = 0
-    non_linkedin_results = 0
-    non_job_linkedin_results = 0
+    non_job_results = 0
     missing_title_results = 0
     invalid_structure_results = 0
 
@@ -689,7 +1046,7 @@ async def discover_jobs(
     query_diagnostics = []
 
     # -----------------------------------------------------
-    # Process search responses
+    # Process search results
     # -----------------------------------------------------
 
     for search_response in search_responses:
@@ -705,7 +1062,7 @@ async def discover_jobs(
                 "query": search_response["query"],
                 "success": False,
                 "raw_results": 0,
-                "linkedin_job_urls": 0,
+                "job_listing_urls": 0,
                 "accepted": 0,
             })
 
@@ -719,7 +1076,6 @@ async def discover_jobs(
 
         total_raw_results += len(raw_results)
 
-        # Engine names from actual search results.
         for engine in search_response.get(
             "result_engines",
             [],
@@ -730,7 +1086,6 @@ async def discover_jobs(
             if name:
                 responsive_engines.add(name)
 
-        # Engines reported as unresponsive by SearXNG.
         for engine in search_response.get(
             "unresponsive_engines",
             [],
@@ -741,48 +1096,40 @@ async def discover_jobs(
             if name:
                 unresponsive_engines.add(name)
 
-        query_linkedin_urls = 0
+        query_job_urls = 0
         query_accepted = 0
 
         for raw_result in raw_results:
 
             if not isinstance(raw_result, dict):
+
                 invalid_structure_results += 1
                 continue
 
             url = raw_result.get("url")
 
             if not isinstance(url, str) or not url.strip():
+
                 missing_url_results += 1
                 continue
 
-            if not is_linkedin_domain(url):
-                non_linkedin_results += 1
+            if not is_job_listing_url(url):
+
+                non_job_results += 1
                 continue
 
-            linkedin_domain_results += 1
+            query_job_urls += 1
 
-            if not is_linkedin_job(url):
-                non_job_linkedin_results += 1
-                continue
+            source = identify_job_source(url)
 
-            linkedin_job_url_results += 1
-            query_linkedin_urls += 1
+            if source == "linkedin":
+                linkedin_domain_results += 1
 
             title = raw_result.get("title")
 
             if not isinstance(title, str) or not title.strip():
+
                 missing_title_results += 1
-                continue
-
-            try:
-                normalized_url = normalize_url(url)
-
-            except ValueError:
-                continue
-
-            # Deduplicate before counting accepted jobs.
-            if normalized_url in results_by_url:
                 continue
 
             job = normalize_result(raw_result)
@@ -790,13 +1137,18 @@ async def discover_jobs(
             if not job:
                 continue
 
+            normalized_url = job["url"]
+
+            if source == "linkedin":
+                linkedin_job_url_results += 1
+
+            # Avoid duplicates across search queries.
+            if normalized_url in results_by_url:
+                continue
+
             posted_at = parse_posted_date(
                 job["posted_at"]
             )
-
-            # Unknown publication date:
-            # Preserve the result but do not claim it
-            # belongs to the selected date range.
 
             if posted_at is None:
 
@@ -804,12 +1156,13 @@ async def discover_jobs(
 
                 results_by_url[normalized_url] = job
 
+                accepted_by_source[source] = (
+                    accepted_by_source.get(source, 0) + 1
+                )
+
                 query_accepted += 1
 
                 continue
-
-            # Verified publication date:
-            # Strictly enforce the selected date range.
 
             if not (
                 posted_after
@@ -818,12 +1171,15 @@ async def discover_jobs(
             ):
 
                 outside_date_range += 1
-
                 continue
 
             verified_date_matches += 1
 
             results_by_url[normalized_url] = job
+
+            accepted_by_source[source] = (
+                accepted_by_source.get(source, 0) + 1
+            )
 
             query_accepted += 1
 
@@ -831,7 +1187,7 @@ async def discover_jobs(
             "query": search_response["query"],
             "success": True,
             "raw_results": len(raw_results),
-            "linkedin_job_urls": query_linkedin_urls,
+            "job_listing_urls": query_job_urls,
             "accepted": query_accepted,
             "number_of_results": search_response.get(
                 "number_of_results"
@@ -839,7 +1195,7 @@ async def discover_jobs(
         })
 
     # -----------------------------------------------------
-    # Include generic probe engine diagnostics
+    # Generic probe diagnostics
     # -----------------------------------------------------
 
     if connectivity_probe is not None:
@@ -865,14 +1221,10 @@ async def discover_jobs(
                 unresponsive_engines.add(name)
 
     # -----------------------------------------------------
-    # All career searches failed
+    # All queries failed
     # -----------------------------------------------------
 
     if successful_queries == 0:
-
-        logger.error(
-            "All SearXNG career searches failed."
-        )
 
         raise HTTPException(
             status_code=502,
@@ -882,25 +1234,11 @@ async def discover_jobs(
                     "All search requests failed."
                 ),
                 "failed_queries": failed_queries,
-                "connectivity_probe": (
-                    {
-                        "success": connectivity_probe["success"],
-                        "raw_results": len(
-                            connectivity_probe["results"]
-                        ),
-                        "result_engines": (
-                            connectivity_probe["result_engines"]
-                        ),
-                        "error": connectivity_probe["error"],
-                    }
-                    if connectivity_probe is not None
-                    else None
-                ),
             },
         )
 
     # -----------------------------------------------------
-    # Sort results
+    # Sort jobs
     # -----------------------------------------------------
 
     jobs = list(results_by_url.values())
@@ -929,11 +1267,13 @@ async def discover_jobs(
     warnings = []
 
     if failed_queries:
+
         warnings.append(
             "Some search queries failed. Results may be incomplete."
         )
 
     if unresponsive_engines:
+
         warnings.append(
             "Some SearXNG search engines did not respond. "
             "Results may be incomplete."
@@ -941,53 +1281,35 @@ async def discover_jobs(
 
     if total_raw_results == 0:
 
-        if (
-            connectivity_probe is not None
-            and connectivity_probe["results"]
-        ):
+        warnings.append(
+            "SearXNG returned no results. "
+            "Check upstream search engine availability."
+        )
 
-            warnings.append(
-                "SearXNG is responding to generic searches, "
-                "but the career-specific searches returned no results. "
-                "Review search query construction and indexing."
-            )
-
-        else:
-
-            warnings.append(
-                "SearXNG returned no results for either career searches "
-                "or the generic connectivity probe. "
-                "Investigate upstream search engines, network access "
-                "and engine-level blocking."
-            )
-
-    elif linkedin_job_url_results == 0:
+    elif not jobs:
 
         warnings.append(
-            "SearXNG returned results, but none contained a valid "
-            "LinkedIn job posting URL."
+            "Search results were found, but none passed job-listing "
+            "URL validation. Review the search results and URL patterns."
         )
 
     if unverified_date_results:
+
         warnings.append(
-            "Some LinkedIn jobs did not include a verifiable "
-            "publication date. They are shown separately and "
-            "are not confirmed to fall within your selected range."
+            "Some jobs did not include a verifiable publication date. "
+            "They are included but are not confirmed to fall within "
+            "your selected date range."
         )
 
     if outside_date_range:
+
         warnings.append(
             "Some results with verified publication dates were "
             "excluded because they fell outside your selected range."
         )
 
-    if not jobs:
-        warnings.append(
-            "No matching LinkedIn job results were found."
-        )
-
     # -----------------------------------------------------
-    # Connectivity probe diagnostics
+    # Connectivity probe
     # -----------------------------------------------------
 
     connectivity_probe_diagnostics = None
@@ -1021,18 +1343,17 @@ async def discover_jobs(
 
     logger.info(
         (
-            "JobPilot discovery: attempted=%s succeeded=%s "
-            "failed=%s raw=%s linkedin_domains=%s "
-            "linkedin_job_urls=%s returned=%s "
+            "JobPilot multi-source discovery: "
+            "attempted=%s succeeded=%s failed=%s "
+            "raw=%s returned=%s sources=%s "
             "responsive_engines=%s unresponsive_engines=%s"
         ),
         len(queries),
         successful_queries,
         len(failed_queries),
         total_raw_results,
-        linkedin_domain_results,
-        linkedin_job_url_results,
         len(jobs),
+        accepted_by_source,
         sorted(responsive_engines),
         sorted(unresponsive_engines),
     )
@@ -1068,6 +1389,8 @@ async def discover_jobs(
 
             "jobs_returned": len(jobs),
 
+            "accepted_by_source": accepted_by_source,
+
             "verified_date_matches": verified_date_matches,
             "unverified_date_results": unverified_date_results,
             "missing_publication_dates": unverified_date_results,
@@ -1075,15 +1398,18 @@ async def discover_jobs(
             "outside_date_range": outside_date_range,
 
             "missing_url_results": missing_url_results,
-            "non_linkedin_results": non_linkedin_results,
-            "non_job_linkedin_results": non_job_linkedin_results,
+            "non_job_results": non_job_results,
+
+            # Kept for backward compatibility with existing diagnostics.
+            "non_linkedin_results": non_job_results,
+            "non_job_linkedin_results": 0,
+
             "missing_title_results": missing_title_results,
             "invalid_structure_results": invalid_structure_results,
 
             "invalid_results": (
                 missing_url_results
-                + non_linkedin_results
-                + non_job_linkedin_results
+                + non_job_results
                 + missing_title_results
                 + invalid_structure_results
             ),
