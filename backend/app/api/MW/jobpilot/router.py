@@ -10,7 +10,17 @@ from fastapi import (
     status,
     Query
 )
+import os
 
+from uuid import UUID
+
+from pydantic import ValidationError
+
+from app.api.LLM.schemas import ExtractedJob
+
+from app.api.MW.jobpilot.services.job_matching_service import (
+    save_job_match,
+)
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -229,6 +239,211 @@ def get_required_candidate_profile(
 
     return profile
 
+def get_auto_tailor_threshold() -> int:
+    """
+    Read the automatic resume-tailoring eligibility threshold.
+    Defaults to 70.
+    """
+
+    raw_value = os.getenv(
+        "JOBPILOT_AUTO_TAILOR_THRESHOLD",
+        "70",
+    )
+
+    try:
+        threshold = int(raw_value)
+    except ValueError:
+        logger.warning(
+            "Invalid JOBPILOT_AUTO_TAILOR_THRESHOLD. Using 70."
+        )
+        threshold = 70
+
+    return max(0, min(100, threshold))
+
+# =========================================================
+# PERSISTENT JOB MATCHING
+# =========================================================
+
+@router.post("/jobs/{job_id}/match")
+async def match_saved_job(
+    job_id: str,
+    force: bool = Query(default=False),
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Match a saved job against the authenticated user's Career Profile.
+
+    Results are persisted in jobpilot.user_jobs.
+
+    Cached results are reused unless force=true.
+    """
+
+    user_id = str(user["id"])
+
+    # -----------------------------------------------------
+    # Validate UUID
+    # -----------------------------------------------------
+
+    try:
+        job_id = str(UUID(job_id))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid job ID.",
+        ) from exc
+
+    # -----------------------------------------------------
+    # Load job belonging to this user
+    # -----------------------------------------------------
+
+    job_record = get_job_by_id(
+        db=db,
+        user_id=user_id,
+        job_id=job_id,
+    )
+
+    if not job_record:
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found in your discovered jobs.",
+        )
+
+    threshold = get_auto_tailor_threshold()
+
+    # -----------------------------------------------------
+    # Return cached matching result when available
+    # -----------------------------------------------------
+
+    cached_result = job_record.get("match_result")
+
+    if (
+        not force
+        and isinstance(cached_result, dict)
+        and cached_result
+        and job_record.get("match_score") is not None
+    ):
+        cached_score = int(
+            job_record["match_score"]
+        )
+
+        eligible = (
+            cached_score >= threshold
+            and cached_result.get("recommendation")
+            in ["strong_match", "good_match"]
+        )
+
+        return {
+            "success": True,
+            "cached": True,
+            "job_id": job_id,
+            "match": cached_result,
+            "auto_tailoring": {
+                "eligible": eligible,
+                "threshold": threshold,
+                "status": job_record.get(
+                    "tailoring_status",
+                    "not_started",
+                ),
+            },
+        }
+
+    # -----------------------------------------------------
+    # Load Career Profile
+    # -----------------------------------------------------
+
+    candidate_profile = get_required_candidate_profile(
+        db,
+        user_id,
+    )
+
+    # -----------------------------------------------------
+    # Construct ExtractedJob from stored job information
+    # -----------------------------------------------------
+
+    extracted_data = job_record.get(
+        "extracted_data"
+    )
+
+    if not isinstance(extracted_data, dict):
+        extracted_data = {}
+
+    job_payload = {
+        **extracted_data,
+        "job_title": job_record.get("job_title"),
+        "company_name": job_record.get("company_name"),
+        "location": job_record.get("location"),
+        "employment_type": job_record.get("employment_type"),
+        "experience_min": job_record.get("experience_min"),
+        "experience_max": job_record.get("experience_max"),
+        "salary_min": job_record.get("salary_min"),
+        "salary_max": job_record.get("salary_max"),
+        "currency": job_record.get("currency"),
+        "description": job_record.get("description"),
+    }
+
+    try:
+        extracted_job = ExtractedJob.model_validate(
+            job_payload
+        )
+
+    except ValidationError as exc:
+        logger.exception(
+            "Stored job data could not be validated."
+        )
+
+        raise HTTPException(
+            status_code=422,
+            detail="This job does not contain valid extracted information.",
+        ) from exc
+
+    # -----------------------------------------------------
+    # Execute Gemini matching
+    # -----------------------------------------------------
+
+    result = await execute_llm(
+        lambda: match_candidate_to_job(
+            candidate_profile=candidate_profile,
+            job=extracted_job,
+        )
+    )
+
+    match_data = result.model_dump()
+
+    # -----------------------------------------------------
+    # Persist result
+    # -----------------------------------------------------
+
+    save_job_match(
+        db=db,
+        user_id=user_id,
+        job_id=job_id,
+        match_result=match_data,
+    )
+
+    # -----------------------------------------------------
+    # Determine resume-tailoring eligibility
+    # -----------------------------------------------------
+
+    eligible = (
+        match_data["match_score"] >= threshold
+        and match_data["recommendation"]
+        in ["strong_match", "good_match"]
+    )
+
+    return {
+        "success": True,
+        "cached": False,
+        "job_id": job_id,
+        "match": match_data,
+        "auto_tailoring": {
+            "eligible": eligible,
+            "threshold": threshold,
+            "status": "not_started",
+        },
+    }
 # =========================================================
 # JOB DISCOVERY AND PERSISTENCE
 # =========================================================
