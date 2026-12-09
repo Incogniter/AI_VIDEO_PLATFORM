@@ -85,26 +85,25 @@ def normalize_url(url: str | None) -> str | None:
 
 def create_job_fingerprint(
     job: ExtractedJob,
-    normalized_url: str | None,
+    normalized_url: str | None = None,
 ) -> str:
+    """
+    Generate a canonical fingerprint independent of the job board URL.
+    """
 
-    if normalized_url:
-        identity = normalized_url
-    else:
-        identity = "|".join(
-            [
-                normalize_text(job.job_title),
-                normalize_text(job.company_name),
-                normalize_text(job.location),
-                normalize_text(job.description)[:1500],
-            ]
-        )
+    identity = "|".join(
+        [
+            normalize_text(job.job_title),
+            normalize_text(job.company_name),
+            normalize_text(job.location),
+            normalize_text(job.employment_type),
+            normalize_text(job.description)[:3000],
+        ]
+    )
 
     return hashlib.sha256(
         identity.encode("utf-8")
     ).hexdigest()
-
-
 def normalize_job_payload(
     job: ExtractedJob,
     source: str,
