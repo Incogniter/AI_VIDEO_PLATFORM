@@ -1,15 +1,26 @@
+import logging
+
 from fastapi import (
     APIRouter,
     Depends,
     File,
     Form,
+    HTTPException,
     UploadFile,
     status,
 )
 
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import require_permissions
+
+from app.api.MW.jobpilot.schemas import (
+    CandidateJobRequest,
+    EmailClassificationRequest,
+    JobDescriptionRequest,
+    ResumeTailoringRequest,
+)
 
 from app.api.MW.jobpilot.service import (
     delete_original_resume,
@@ -20,7 +31,36 @@ from app.api.MW.jobpilot.service import (
     put_tailored_resume,
 )
 
+from app.api.LLM.client import (
+    LLMConfigurationError,
+    LLMProviderError,
+    LLMResponseError,
+)
+
+from app.api.LLM.job.extractor import (
+    extract_job_description,
+)
+
+from app.api.LLM.job.matcher import (
+    match_candidate_to_job,
+)
+
+from app.api.LLM.job.skill_analyzer import (
+    analyze_skill_gaps,
+)
+
+from app.api.LLM.resume.tailor import (
+    tailor_resume,
+)
+
+from app.api.LLM.email.classifier import (
+    classify_recruitment_email,
+)
+
 from app.db.session import get_db
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -29,9 +69,188 @@ router = APIRouter(
 )
 
 
-# ---------------------------------------------------------
-# ORIGINAL RESUME
-# ---------------------------------------------------------
+# =========================================================
+# AI ERROR HANDLING
+# =========================================================
+
+async def execute_llm(operation):
+    """
+    Execute an LLM operation and translate provider errors
+    into safe HTTP responses.
+    """
+
+    try:
+        return await operation()
+
+    except LLMConfigurationError as exc:
+        logger.error("JobPilot Gemini configuration error: %s", exc)
+
+        raise HTTPException(
+            status_code=503,
+            detail="The AI service is not configured.",
+        ) from exc
+
+    except LLMProviderError as exc:
+        logger.exception("JobPilot Gemini provider error")
+
+        raise HTTPException(
+            status_code=502,
+            detail="The AI provider could not process the request.",
+        ) from exc
+
+    except LLMResponseError as exc:
+        logger.exception("Invalid Gemini response")
+
+        raise HTTPException(
+            status_code=502,
+            detail="The AI provider returned an invalid response.",
+        ) from exc
+
+    except ValidationError as exc:
+        logger.exception("AI output validation failed")
+
+        raise HTTPException(
+            status_code=502,
+            detail="The AI provider returned data in an unexpected format.",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Unexpected JobPilot AI error")
+
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected AI processing error occurred.",
+        ) from exc
+
+
+# =========================================================
+# JOB DESCRIPTION ANALYSIS
+# =========================================================
+
+@router.post("/jobs/analyze")
+async def analyze_job_description(
+    payload: JobDescriptionRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+):
+    result = await execute_llm(
+        lambda: extract_job_description(
+            payload.job_description
+        )
+    )
+
+    return {
+        "success": True,
+        "analysis": result.model_dump(),
+    }
+
+
+# =========================================================
+# CANDIDATE JOB MATCHING
+# =========================================================
+
+@router.post("/jobs/match")
+async def match_job(
+    payload: CandidateJobRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+):
+    result = await execute_llm(
+        lambda: match_candidate_to_job(
+            candidate_profile=payload.candidate_profile,
+            job=payload.job,
+        )
+    )
+
+    return {
+        "success": True,
+        "match": result.model_dump(),
+    }
+
+
+# =========================================================
+# SKILL GAP ANALYSIS
+# =========================================================
+
+@router.post("/jobs/skill-gaps")
+async def get_skill_gaps(
+    payload: CandidateJobRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+):
+    result = await execute_llm(
+        lambda: analyze_skill_gaps(
+            candidate_profile=payload.candidate_profile,
+            job=payload.job,
+        )
+    )
+
+    return {
+        "success": True,
+        "skill_gaps": result.model_dump(),
+    }
+
+
+# =========================================================
+# RESUME TAILORING
+# =========================================================
+
+@router.post("/resumes/tailor")
+async def generate_tailored_resume_content(
+    payload: ResumeTailoringRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+):
+    result = await execute_llm(
+        lambda: tailor_resume(
+            candidate_profile=payload.candidate_profile,
+            job=payload.job,
+        )
+    )
+
+    return {
+        "success": True,
+        "tailored_resume": result.model_dump(),
+    }
+
+
+# =========================================================
+# RECRUITMENT EMAIL CLASSIFICATION
+# =========================================================
+
+@router.post("/emails/classify")
+async def classify_email(
+    payload: EmailClassificationRequest,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+):
+    result = await execute_llm(
+        lambda: classify_recruitment_email(
+            subject=payload.subject,
+            body=payload.body,
+        )
+    )
+
+    return {
+        "success": True,
+        "classification": result.model_dump(),
+    }
+
+
+# =========================================================
+# ORIGINAL RESUME MANAGEMENT
+# =========================================================
 
 @router.get("/resume")
 def read_original_resume(
@@ -40,11 +259,10 @@ def read_original_resume(
     ),
     db: Session = Depends(get_db),
 ):
-
     return {
         "resume": get_original_resume(
             db,
-            str(user["id"])
+            str(user["id"]),
         )
     }
 
@@ -60,12 +278,11 @@ async def upload_original_resume(
     ),
     db: Session = Depends(get_db),
 ):
-
     return {
         "resume": await put_original_resume(
             db,
             str(user["id"]),
-            file
+            file,
         )
     }
 
@@ -77,16 +294,15 @@ def remove_original_resume(
     ),
     db: Session = Depends(get_db),
 ):
-
     return delete_original_resume(
         db,
-        str(user["id"])
+        str(user["id"]),
     )
 
 
-# ---------------------------------------------------------
-# TAILORED RESUMES
-# ---------------------------------------------------------
+# =========================================================
+# TAILORED RESUME FILE MANAGEMENT
+# =========================================================
 
 @router.get("/resumes/tailored")
 def read_tailored_resumes(
@@ -95,11 +311,10 @@ def read_tailored_resumes(
     ),
     db: Session = Depends(get_db),
 ):
-
     return {
         "resumes": list_tailored_resumes(
             db,
-            str(user["id"])
+            str(user["id"]),
         )
     }
 
@@ -117,7 +332,6 @@ async def upload_tailored_resume(
     ),
     db: Session = Depends(get_db),
 ):
-
     return {
         "resume": await put_tailored_resume(
             db,
@@ -127,6 +341,8 @@ async def upload_tailored_resume(
             job_id,
         )
     }
+
+
 @router.delete("/resumes/tailored/{resume_id}")
 def remove_tailored_resume(
     resume_id: str,
