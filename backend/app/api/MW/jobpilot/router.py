@@ -25,7 +25,11 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.MW.auth.service import require_permissions
-
+from app.api.MW.jobpilot.services.discovery_persistence_service import (
+    build_discovery_cache_key,
+    get_cached_discovery,
+    persist_discovery_run,
+)
 from app.api.MW.jobpilot.models.schemas import (
     CandidateJobRequest,
     EmailClassificationRequest,
@@ -898,4 +902,108 @@ async def discover_public_jobs(
         profile=profile,
         posted_after=posted_after,
         posted_before=posted_before,
+    )
+# =========================================================
+# PUBLIC JOB DISCOVERY
+# =========================================================
+
+@router.get("/discover")
+async def discover_public_jobs(
+    posted_after: date = Query(...),
+    posted_before: date = Query(...),
+
+    force_refresh: bool = Query(
+        default=False
+    ),
+
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+
+    db: Session = Depends(get_db),
+):
+
+    if posted_after > posted_before:
+        raise HTTPException(
+            status_code=422,
+            detail="Start date cannot be after end date.",
+        )
+
+    user_id = str(user["id"])
+
+    # -----------------------------------------------------
+    # Career profile
+    # -----------------------------------------------------
+
+    career_record = get_career_profile(
+        db,
+        user_id,
+    )
+
+    if not career_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Complete your Career Profile first.",
+        )
+
+    profile = career_record.get("profile")
+
+    if not isinstance(profile, dict):
+        raise HTTPException(
+            status_code=409,
+            detail="Career Profile is incomplete.",
+        )
+
+    profile_updated_at = career_record.get(
+        "updated_at"
+    )
+
+    # -----------------------------------------------------
+    # Cache key
+    # -----------------------------------------------------
+
+    cache_key = build_discovery_cache_key(
+        profile=profile,
+        profile_updated_at=profile_updated_at,
+        posted_after=posted_after,
+        posted_before=posted_before,
+    )
+
+    # -----------------------------------------------------
+    # Cache lookup
+    # -----------------------------------------------------
+
+    if not force_refresh:
+
+        cached = get_cached_discovery(
+            db=db,
+            user_id=user_id,
+            cache_key=cache_key,
+        )
+
+        if cached is not None:
+            return cached
+
+    # -----------------------------------------------------
+    # Fresh SearXNG discovery
+    # -----------------------------------------------------
+
+    result = await discover_jobs(
+        profile=profile,
+        posted_after=posted_after,
+        posted_before=posted_before,
+    )
+
+    # -----------------------------------------------------
+    # Persist discovery results
+    # -----------------------------------------------------
+
+    return persist_discovery_run(
+        db=db,
+        user_id=user_id,
+        profile_updated_at=profile_updated_at,
+        posted_after=posted_after,
+        posted_before=posted_before,
+        cache_key=cache_key,
+        result=result,
     )
