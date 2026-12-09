@@ -1,3 +1,4 @@
+```dockerfile
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -37,7 +38,7 @@ RUN python -m venv /opt/backend-venv \
 # SearXNG
 # ---------------------------------------------------------
 
-ARG SEARXNG_REF=2026.12.6-410179429
+ARG SEARXNG_COMMIT=41017942909eb759cf3f0ed820d7b8001582ef0a
 
 RUN python -m venv /opt/searxng-venv \
     && /opt/searxng-venv/bin/pip install --no-cache-dir --upgrade \
@@ -47,12 +48,11 @@ RUN python -m venv /opt/searxng-venv \
         msgspec \
         typing-extensions \
         pybind11 \
-    && git clone \
-        --depth 1 \
-        --branch "${SEARXNG_REF}" \
-        https://github.com/searxng/searxng.git \
-        /opt/searxng-source \
+    && git init /opt/searxng-source \
     && cd /opt/searxng-source \
+    && git remote add origin https://github.com/searxng/searxng.git \
+    && git fetch --depth 1 origin "${SEARXNG_COMMIT}" \
+    && git checkout --detach FETCH_HEAD \
     && /opt/searxng-venv/bin/pip install \
         --no-cache-dir \
         --use-pep517 \
@@ -95,3 +95,4 @@ RUN chmod +x /app/start.sh
 EXPOSE 8000
 
 CMD ["/bin/bash", "/app/start.sh"]
+```
