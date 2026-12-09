@@ -105,8 +105,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user ?? null;
+
+      // Token refresh does not change the user's identity or permissions.
+      // Do not make another backend /me request.
+      if (event === "TOKEN_REFRESHED") {
+        setUser(nextUser);
+        setIsAuthLoading(false);
+        return;
+      }
 
       authorizationRequestVersion.current += 1;
 

@@ -20,6 +20,9 @@ export function useNotificationRealtime(userId: string | undefined) {
     if (!userId || !supabase) return;
 
     let disposed = false;
+    let channelRef: ReturnType<typeof supabase.channel> | null = null;
+    let refreshTimer: number | undefined;
+    let hasSubscribedOnce = false;
 
     const client = supabase;
     const topic = `notifications:user:${userId}`;
@@ -27,9 +30,15 @@ export function useNotificationRealtime(userId: string | undefined) {
     const refreshNotifications = () => {
       if (disposed) return;
 
-      void queryClient.invalidateQueries({
-        queryKey: watchKeys.notifications,
-      });
+      window.clearTimeout(refreshTimer);
+
+      refreshTimer = window.setTimeout(() => {
+        if (disposed) return;
+
+        void queryClient.invalidateQueries({
+          queryKey: watchKeys.notifications,
+        });
+      }, 300);
     };
 
     async function subscribe() {
@@ -91,7 +100,11 @@ export function useNotificationRealtime(userId: string | undefined) {
             });
 
             if (status === "SUBSCRIBED") {
-              refreshNotifications();
+              if (hasSubscribedOnce) {
+                refreshNotifications();
+              }
+
+              hasSubscribedOnce = true;
             }
           });
 
@@ -106,25 +119,30 @@ export function useNotificationRealtime(userId: string | undefined) {
       }
     }
 
-    let channelRef: ReturnType<typeof client.channel> | null = null;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshNotifications();
+      }
+    };
 
-    const handleRecovery = () => {
-      if (document.visibilityState === "hidden") return;
+    const handleOnline = () => {
       refreshNotifications();
     };
 
-    window.addEventListener("online", handleRecovery);
-    window.addEventListener("focus", handleRecovery);
-    document.addEventListener("visibilitychange", handleRecovery);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    window.addEventListener("online", handleOnline);
 
     void subscribe();
 
     return () => {
       disposed = true;
 
-      window.removeEventListener("online", handleRecovery);
-      window.removeEventListener("focus", handleRecovery);
-      document.removeEventListener("visibilitychange", handleRecovery);
+      window.clearTimeout(refreshTimer);
+
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+
+      window.removeEventListener("online", handleOnline);
 
       if (channelRef) {
         void client.removeChannel(channelRef);

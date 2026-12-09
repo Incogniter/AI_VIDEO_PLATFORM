@@ -12,6 +12,7 @@ import {
   markConversationRead,
   sendMessage,
 } from "../api/chat";
+
 import { useEffect } from "react";
 import { supabase } from "../auth/supabase";
 
@@ -30,6 +31,7 @@ type ChatReadEvent = {
   reader_id: string;
   last_read_at: string | null;
 };
+
 // =====================================================
 // QUERY KEYS
 // =====================================================
@@ -52,8 +54,9 @@ export function useConversations(enabled = true) {
     queryKey: chatKeys.conversations(),
     queryFn: () => getConversations(50, 0),
     enabled,
-    staleTime: 10_000,
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: 1,
   });
 }
@@ -159,6 +162,9 @@ export function useMarkConversationRead() {
   });
 }
 
+// =====================================================
+// CHAT REALTIME
+// =====================================================
 
 export function useChatRealtime(userId: string | undefined) {
   const queryClient = useQueryClient();
@@ -169,7 +175,7 @@ export function useChatRealtime(userId: string | undefined) {
     let disposed = false;
 
     const topic = `chat:user:${userId}`;
-  const supabaseClient = supabase;
+    const supabaseClient = supabase;
 
     const refreshChat = () => {
       if (disposed) return;
