@@ -1,14 +1,28 @@
 /* =========================================
-   JOBPILOT WORKSPACE
+   JOBPILOT WORKSPACE LAYOUT
 ========================================= */
 
 .jp-dashboard {
   width: 100%;
+  height: auto;
+  min-height: 100%;
   min-width: 0;
+
   display: flex;
   flex-direction: column;
+
+  overflow: visible;
+
   background: transparent;
-  color: var(--text, #f1f3ed);
+  color: #f1f3ed;
+
+  box-sizing: border-box;
+}
+
+.jp-dashboard *,
+.jp-dashboard *::before,
+.jp-dashboard *::after {
+  box-sizing: border-box;
 }
 
 /* =========================================
@@ -16,28 +30,39 @@
 ========================================= */
 
 .jp-workspace-header {
+  width: 100%;
   min-height: 76px;
+
   display: flex;
   align-items: center;
   justify-content: space-between;
+
   gap: 15px;
-  padding: 10px 0 17px;
-  border-bottom: 1px solid #282d2c;
+  padding: 10px 0 16px;
+
+  border-bottom: 1px solid #29312b;
+
+  flex-shrink: 0;
 }
 
 .jp-workspace-brand {
   display: flex;
   align-items: center;
   gap: 12px;
+
+  min-width: 0;
 }
 
 .jp-workspace-logo {
   width: 42px;
   height: 42px;
+
   display: grid;
   place-items: center;
+
   flex-shrink: 0;
-  border-radius: 12px;
+
+  border-radius: 11px;
   background: #c7f36b;
   color: #171b13;
 }
@@ -46,6 +71,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.7px;
@@ -53,9 +79,12 @@
 
 .jp-workspace-version {
   padding: 3px 6px;
+
   border-radius: 5px;
+
   background: #c7f36b1c;
   color: #c7f36b;
+
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -63,6 +92,7 @@
 
 .jp-workspace-brand p {
   margin: 4px 0 0;
+
   color: #929a95;
   font-size: 11px;
 }
@@ -71,21 +101,30 @@
   display: flex;
   align-items: center;
   gap: 7px;
+
   padding: 8px 11px;
+
   border: 1px solid #394831;
   border-radius: 20px;
+
   color: #c7f36b;
+
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.6px;
+
   white-space: nowrap;
 }
 
 .jp-status-indicator {
   width: 7px;
   height: 7px;
+
+  flex-shrink: 0;
+
   border-radius: 50%;
   background: #c7f36b;
+
   box-shadow: 0 0 8px #c7f36b70;
 }
 
@@ -96,15 +135,24 @@
 .jp-horizontal-nav {
   width: 100%;
   min-width: 0;
-  border-bottom: 1px solid #282d2c;
+
+  flex-shrink: 0;
+
+  border-bottom: 1px solid #29312b;
 }
 
 .jp-horizontal-nav-inner {
+  width: 100%;
+
   display: flex;
   align-items: center;
   gap: 5px;
+
   overflow-x: auto;
+  overflow-y: hidden;
+
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .jp-horizontal-nav-inner::-webkit-scrollbar {
@@ -113,22 +161,34 @@
 
 .jp-horizontal-nav-item {
   position: relative;
+
   min-height: 49px;
+
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+
+  flex-shrink: 0;
+
   padding: 0 14px;
+
   border: 0;
   border-bottom: 2px solid transparent;
+
   background: transparent;
   color: #929a95;
-  font: inherit;
+
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
+
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.18s ease, background 0.18s ease;
+
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
 }
 
 .jp-horizontal-nav-item:hover {
@@ -148,25 +208,46 @@
 }
 
 /* =========================================
-   PAGE CONTENT
+   MAIN CONTENT
 ========================================= */
 
 .jp-main {
   width: 100%;
+  height: auto;
+
+  flex: initial;
+
   min-width: 0;
+  min-height: 0;
+
+  overflow: visible;
 }
 
 .jp-main-content {
   width: 100%;
+  height: auto;
+
   min-width: 0;
+  min-height: 0;
+
+  overflow: visible;
 }
+
+/* =========================================
+   PAGE CONTAINER
+========================================= */
 
 .jp-page {
   width: 100%;
   max-width: 1300px;
+
   min-width: 0;
+  min-height: 0;
+
   margin: 0 auto;
-  padding: 24px 0 32px;
+
+  padding: 26px 30px 32px;
+
   box-sizing: border-box;
 }
 
@@ -175,15 +256,19 @@
 ========================================= */
 
 .jp-page-header {
+  width: 100%;
+
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+
   gap: 15px;
   margin-bottom: 23px;
 }
 
 .jp-eyebrow {
-  color: #a4b18f;
+  color: #9aa594;
+
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 1.4px;
@@ -191,7 +276,9 @@
 
 .jp-page-header h1 {
   margin: 7px 0;
+
   color: #f1f3ed;
+
   font-size: clamp(25px, 3vw, 35px);
   line-height: 1.1;
   letter-spacing: -1.2px;
@@ -199,13 +286,15 @@
 
 .jp-page-header p {
   margin: 0;
+
   color: #9ba59a;
+
   font-size: 12px;
   line-height: 1.6;
 }
 
 /* =========================================
-   RESPONSIVE
+   RESPONSIVE: TABLET AND MOBILE
 ========================================= */
 
 @media (max-width: 760px) {
@@ -218,7 +307,8 @@
   .jp-workspace-logo {
     width: 36px;
     height: 36px;
-    border-radius: 10px;
+
+    border-radius: 9px;
   }
 
   .jp-workspace-title {
@@ -230,9 +320,10 @@
   }
 
   .jp-workspace-status {
-    padding: 7px;
-    font-size: 0;
     gap: 5px;
+    padding: 7px;
+
+    font-size: 0;
   }
 
   .jp-status-indicator {
@@ -242,14 +333,17 @@
 
   .jp-horizontal-nav-inner {
     gap: 0;
+
     margin-right: -15px;
     padding-right: 15px;
   }
 
   .jp-horizontal-nav-item {
     min-height: 45px;
+
     gap: 6px;
     padding: 0 11px;
+
     font-size: 10px;
   }
 
@@ -259,10 +353,12 @@
   }
 
   .jp-page {
-    padding: 17px 0 25px;
+    min-height: 0;
+    padding: 17px 12px 25px;
   }
 
   .jp-page-header {
+    gap: 8px;
     margin-bottom: 16px;
   }
 
@@ -275,6 +371,10 @@
   }
 }
 
+/* =========================================
+   SMALL MOBILE
+========================================= */
+
 @media (max-width: 380px) {
 
   .jp-workspace-title {
@@ -286,8 +386,15 @@
   }
 
   .jp-horizontal-nav-item {
+    gap: 5px;
     padding: 0 9px;
+
     font-size: 9px;
+  }
+
+  .jp-page {
+    padding-right: 10px;
+    padding-left: 10px;
   }
 
   .jp-page-header h1 {
