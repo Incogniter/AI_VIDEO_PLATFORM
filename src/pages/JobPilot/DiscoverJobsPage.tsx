@@ -389,7 +389,18 @@ export default function DiscoverJobsPage({ openJob }: Props) {
 
           <div className="jp-discovery-job-info">
             <h3>{job.title}</h3>
+            <div
+              className={`jp-date-status ${
+                job.date_status === "verified" ? "verified" : "unverified"
+              }`}
+            >
+              <CalendarDays size={12} />
 
+              {job.date_status === "verified"
+                ? "Verified publication date"
+                : "Publication date unavailable"}
+            </div>
+            
             <div className="jp-discovery-meta">
               {job.company && <span>{job.company}</span>}
 
@@ -405,11 +416,9 @@ export default function DiscoverJobsPage({ openJob }: Props) {
                 {formatDate(job.posted_at)}
               </span>
             </div>
-
             {job.description && (
               <p className="jp-public-job-description">{job.description}</p>
             )}
-
             <span className="jp-discovery-source">
               Source: LinkedIn public search index
             </span>
@@ -464,11 +473,9 @@ export default function DiscoverJobsPage({ openJob }: Props) {
         title="Discover jobs."
         description="Find relevant public job postings using your saved Career Profile and import opportunities into JobPilot."
       />
-
       {/* =================================================
           PUBLIC JOB DISCOVERY
       ================================================= */}
-
       <section className="jp-discovery-search">
         <div className="jp-section-title">
           <div>
@@ -478,7 +485,6 @@ export default function DiscoverJobsPage({ openJob }: Props) {
 
           <Globe size={20} />
         </div>
-
         <div className="jp-discovery-search-grid">
           <label>
             Posted after
@@ -503,7 +509,6 @@ export default function DiscoverJobsPage({ openJob }: Props) {
             />
           </label>
         </div>
-
         <div className="jp-discovery-import-actions">
           <button
             type="button"
@@ -520,31 +525,28 @@ export default function DiscoverJobsPage({ openJob }: Props) {
             {discovering ? "Searching jobs..." : "Discover jobs"}
           </button>
         </div>
-
         <small className="jp-discovery-help">
-          Search queries are generated from your saved Career Profile. Only jobs
-          with publication dates inside your selected range are returned.
+          Search queries are generated from your saved Career Profile. Jobs with
+          verified publication dates are filtered using your selected range.
+          Results without a verifiable date are also shown, but are clearly
+          marked as unverified.
         </small>
       </section>
-
       {/* =================================================
           FEEDBACK
       ================================================= */}
-
       {error && (
         <div className="jp-discovery-alert error">
           <AlertCircle size={16} />
           <span>{error}</span>
         </div>
       )}
-
       {message && (
         <div className="jp-discovery-alert success">
           <CheckCircle2 size={16} />
           <span>{message}</span>
         </div>
       )}
-
       {/* =================================================
           DISCOVERY DIAGNOSTICS
       ================================================= */}
@@ -562,30 +564,40 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           </div>
 
           <div>
-            <span>Queries failed</span>
-            <strong>{discovery.diagnostics.queries_failed ?? 0}</strong>
+            <span>Verified date matches</span>
+            <strong>{discovery.diagnostics.verified_date_matches ?? 0}</strong>
           </div>
 
           <div>
-            <span>Missing dates</span>
+            <span>Dates unavailable</span>
             <strong>
-              {discovery.diagnostics.missing_publication_dates ?? 0}
+              {discovery.diagnostics.unverified_date_results ??
+                discovery.diagnostics.missing_publication_dates ??
+                0}
             </strong>
+          </div>
+
+          <div>
+            <span>Outside date range</span>
+            <strong>{discovery.diagnostics.outside_date_range ?? 0}</strong>
+          </div>
+
+          <div>
+            <span>Queries failed</span>
+            <strong>{discovery.diagnostics.queries_failed ?? 0}</strong>
           </div>
         </section>
       )}
-
+      
       {discovery?.warnings?.map((warning, index) => (
         <div className="jp-discovery-alert warning" key={`${index}-${warning}`}>
           <AlertCircle size={15} />
           <span>{warning}</span>
         </div>
       ))}
-
       {/* =================================================
           PUBLIC DISCOVERY RESULTS
       ================================================= */}
-
       {discovery && (
         <section className="jp-section">
           <div className="jp-section-title">
@@ -615,11 +627,9 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           )}
         </section>
       )}
-
       {/* =================================================
           MANUAL JOB IMPORT
       ================================================= */}
-
       <section className="jp-discovery-search jp-manual-import-section">
         <div className="jp-section-title">
           <div>
@@ -676,11 +686,9 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           </div>
         </div>
       </section>
-
       {/* =================================================
           ANALYZED JOB PREVIEW
       ================================================= */}
-
       {analyzedJob && (
         <section className="jp-section">
           <div className="jp-section-title">
@@ -830,11 +838,9 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           </div>
         </section>
       )}
-
       {/* =================================================
           JOB INVENTORY
       ================================================= */}
-
       <section className="jp-section">
         <div className="jp-section-title">
           <div>
@@ -876,7 +882,6 @@ export default function DiscoverJobsPage({ openJob }: Props) {
           </div>
         )}
       </section>
-
       <p className="jp-discovery-attribution">
         JobPilot discovers publicly indexed job postings. Search results may be
         incomplete, and publication dates are shown only when available from the

@@ -5,6 +5,7 @@ import type {
   JobMatchResult,
   TailoredResumeContent,
 } from "./jobpilotAI";
+
 export interface PublicDiscoveredJob {
   title: string;
   company: string | null;
@@ -14,6 +15,9 @@ export interface PublicDiscoveredJob {
   source: string;
   posted_at: string | null;
   discovered_at: string;
+
+  date_status: "verified" | "unverified";
+  date_source: string | null;
 }
 
 export interface DiscoveryDiagnostics {
@@ -22,9 +26,12 @@ export interface DiscoveryDiagnostics {
   queries_failed?: number;
   linkedin_results_found?: number;
   jobs_returned?: number;
+  verified_date_matches?: number;
+  unverified_date_results?: number;
   missing_publication_dates?: number;
   outside_date_range?: number;
   invalid_results?: number;
+
   failed_queries?: {
     query: string;
     error: string;
@@ -37,9 +44,14 @@ export interface JobDiscoveryResponse {
   posted_after: string;
   posted_before: string;
   jobs: PublicDiscoveredJob[];
+
+  verified_date_matches?: number;
+  unverified_date_results?: number;
+
   diagnostics?: DiscoveryDiagnostics;
   warnings?: string[];
 }
+
 // =========================================================
 // CAREER PROFILE TYPES
 // =========================================================

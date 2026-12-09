@@ -1126,3 +1126,30 @@
     font-size: 10px;
   }
 }
+/* =====================================================
+   JOBPILOT PUBLIC DISCOVERY DATE STATUS
+===================================================== */
+
+.jp-date-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.jp-date-status.verified {
+  border: 1px solid #3c5a31;
+  background: #1b301b;
+  color: #c7f36b;
+}
+
+.jp-date-status.unverified {
+  border: 1px solid #66532c;
+  background: #302919;
+  color: #f0d28c;
+}
