@@ -2,8 +2,8 @@ import { useState } from "react";
 import { BriefcaseBusiness, Sparkles } from "lucide-react";
 
 import JobPilotNavigation from "./JobPilotNavigation";
+import "../../pages/JobPilot/JobPilotPage.css";
 import "./JobPilotDashboard.css";
-
 import AISettingsPage from "../../pages/JobPilot/AISettingsPage";
 import ApplicationsPage from "../../pages/JobPilot/ApplicationsPage";
 import CareerProfilePage from "../../pages/JobPilot/CareerProfilePage";
