@@ -1,4 +1,3 @@
-```bash
 #!/bin/bash
 
 set -Eeuo pipefail
@@ -161,4 +160,3 @@ set -e
 echo "ERROR: A MW process exited (code: ${EXIT_CODE})."
 
 exit 1
-```
