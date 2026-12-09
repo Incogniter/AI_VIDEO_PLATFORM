@@ -117,20 +117,20 @@ export interface DiscoverJobsResponse {
 }
 
 export interface InventoryJob {
-  
   id: string;
   job_id?: string;
   job_title: string;
   company_name: string | null;
   location: string | null;
-  description: string | null;
+  description?: string | null;
   source: string;
   source_url: string | null;
   employment_type?: string | null;
-  salary_min?: number | null;
-  salary_max?: number | null;
-  currency?: string | null;
-  is_saved?: boolean;
+  salary_min: number | null;
+  salary_max: number | null;
+  currency: string | null;
+  is_saved: boolean;
+  posted_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }

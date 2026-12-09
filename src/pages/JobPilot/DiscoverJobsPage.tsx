@@ -18,10 +18,9 @@ import {
   getDiscoveredJobs,
   saveDiscoveredJob,
 } from "../../api/jobpilot";
+import "./JobPilotPage.css"
 
 import type { DiscoveredJob, InventoryJob } from "../../api/jobpilot";
-
-import "./DiscoverJobsPage.css";
 
 type Props = {
   openJob: (jobId: string) => void;
