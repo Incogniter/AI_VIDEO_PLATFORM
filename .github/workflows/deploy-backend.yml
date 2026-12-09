@@ -3,7 +3,7 @@ name: Build and Push Backend Image
 on:
   push:
     branches:
-      - MW/Production
+      - feature/backend-MW
     paths:
       - "backend/**"
       - ".github/workflows/deploy-backend.yml"
