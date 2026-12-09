@@ -19,14 +19,19 @@ import JobPilotPageHeader from "../../components/JobPilot/JobPilotPageHeader";
 
 import {
   deleteOriginalResume,
+  deleteTailoredResume,
   getOriginalResume,
+  getTailoredResumes,
   uploadOriginalResume,
+  uploadTailoredResume,
 } from "../../api/jobpilot";
 
 import "./ResumeStudioPage.css";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
 const RESUME_QUERY_KEY = ["jobpilot", "original-resume"];
+const TAILORED_QUERY_KEY = ["jobpilot", "tailored-resumes"];
 
 function formatFileSize(bytes: number) {
   return bytes < 1024 * 1024
@@ -44,11 +49,16 @@ function formatDate(date: string) {
 
 export default function ResumeStudioPage() {
   const queryClient = useQueryClient();
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tailoredFileInputRef = useRef<HTMLInputElement>(null);
 
   const [uploadProgress, setUploadProgress] = useState(0);
   const [localError, setLocalError] = useState("");
   const [selectedFileName, setSelectedFileName] = useState("");
+
+  const [companyName, setCompanyName] = useState("");
+  const [jobId, setJobId] = useState("");
 
   const resumeQuery = useQuery({
     queryKey: RESUME_QUERY_KEY,
@@ -57,7 +67,15 @@ export default function ResumeStudioPage() {
     staleTime: 30_000,
   });
 
+  const tailoredQuery = useQuery({
+    queryKey: TAILORED_QUERY_KEY,
+    queryFn: getTailoredResumes,
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const resume = resumeQuery.data ?? null;
+  const tailoredResumes = tailoredQuery.data ?? [];
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadOriginalResume(file, setUploadProgress),
@@ -96,26 +114,63 @@ export default function ResumeStudioPage() {
     },
   });
 
+  const tailoredUploadMutation = useMutation({
+    mutationFn: (file: File) =>
+      uploadTailoredResume(file, companyName.trim(), jobId.trim()),
+
+    onSuccess: async () => {
+      setLocalError("");
+      setCompanyName("");
+      setJobId("");
+
+      await queryClient.invalidateQueries({
+        queryKey: TAILORED_QUERY_KEY,
+      });
+    },
+
+    onError: (error: Error) => {
+      setLocalError(error.message);
+    },
+  });
+
+  const tailoredDeleteMutation = useMutation({
+    mutationFn: deleteTailoredResume,
+
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: TAILORED_QUERY_KEY,
+      });
+    },
+
+    onError: (error: Error) => {
+      setLocalError(error.message);
+    },
+  });
+
   const isUploading = uploadMutation.isPending;
   const isDeleting = deleteMutation.isPending;
+
+  function validatePdf(file?: File): string | null {
+    if (!file) return "Select a PDF file.";
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      return "Only PDF files are supported.";
+    }
+    if (file.size === 0) return "The selected file is empty.";
+    if (file.size > MAX_FILE_SIZE) {
+      return "Resume must be 10 MB or smaller.";
+    }
+    return null;
+  }
 
   function handleFileSelection(file?: File) {
     if (!file) return;
 
     setLocalError("");
 
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setLocalError("Only PDF files are supported.");
-      return;
-    }
+    const error = validatePdf(file);
 
-    if (file.size === 0) {
-      setLocalError("The selected file is empty.");
-      return;
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      setLocalError("Resume must be 10 MB or smaller.");
+    if (error) {
+      setLocalError(error);
       return;
     }
 
@@ -126,6 +181,29 @@ export default function ResumeStudioPage() {
   function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
     handleFileSelection(event.target.files?.[0]);
     event.target.value = "";
+  }
+
+  function handleTailoredInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file) return;
+
+    setLocalError("");
+
+    const error = validatePdf(file);
+
+    if (error) {
+      setLocalError(error);
+      return;
+    }
+
+    if (!companyName.trim() || !jobId.trim()) {
+      setLocalError("Enter the company name and job ID first.");
+      return;
+    }
+
+    tailoredUploadMutation.mutate(file);
   }
 
   function handleDelete() {
@@ -140,6 +218,12 @@ export default function ResumeStudioPage() {
     deleteMutation.mutate();
   }
 
+  function handleTailoredDelete(id: string) {
+    if (!window.confirm("Delete this tailored resume?")) return;
+
+    tailoredDeleteMutation.mutate(id);
+  }
+
   return (
     <div className="jp-page jp-resume-page">
       <JobPilotPageHeader
@@ -147,8 +231,6 @@ export default function ResumeStudioPage() {
         title="Resume Studio."
         description="Manage your master resume and job-specific versions."
       />
-
-      {/* SECURITY */}
 
       <div className="jp-resume-security">
         <div className="jp-resume-security-icon">
@@ -166,9 +248,7 @@ export default function ResumeStudioPage() {
         <span className="jp-resume-private-badge">PRIVATE STORAGE</span>
       </div>
 
-      {/* ERROR */}
-
-      {(localError || resumeQuery.isError) && (
+      {(localError || resumeQuery.isError || tailoredQuery.isError) && (
         <div className="jp-resume-error">
           <AlertCircle size={17} />
 
@@ -176,7 +256,9 @@ export default function ResumeStudioPage() {
             {localError ||
               (resumeQuery.error instanceof Error
                 ? resumeQuery.error.message
-                : "Could not load your resume.")}
+                : tailoredQuery.error instanceof Error
+                  ? tailoredQuery.error.message
+                  : "Could not load resume data.")}
           </span>
 
           <button
@@ -184,6 +266,7 @@ export default function ResumeStudioPage() {
             onClick={() => {
               setLocalError("");
               resumeQuery.refetch();
+              tailoredQuery.refetch();
             }}
           >
             Retry
@@ -215,17 +298,7 @@ export default function ResumeStudioPage() {
             Loading resume...
           </div>
         ) : !resume ? (
-          <div
-            className="jp-resume-upload-box"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-
-              if (!isUploading) {
-                handleFileSelection(event.dataTransfer.files?.[0]);
-              }
-            }}
-          >
+          <div className="jp-resume-upload-box">
             <div className="jp-resume-upload-icon">
               <UploadCloud size={27} />
             </div>
@@ -233,8 +306,8 @@ export default function ResumeStudioPage() {
             <h3>Upload your master resume</h3>
 
             <p>
-              Start by uploading your existing resume. JobPilot will use it as
-              the foundation for tailored applications.
+              Upload your existing resume. JobPilot will use it as the
+              foundation for tailored applications.
             </p>
 
             <button
@@ -358,7 +431,7 @@ export default function ResumeStudioPage() {
         </span>
       </section>
 
-      {/* INLINE PDF VIEWER */}
+      {/* ORIGINAL PDF VIEWER */}
 
       {resume && (
         <section className="jp-resume-section jp-resume-viewer-section">
@@ -402,10 +475,7 @@ export default function ResumeStudioPage() {
           ) : (
             <div className="jp-resume-viewer-unavailable">
               <AlertCircle size={20} />
-              <p>
-                The PDF preview is temporarily unavailable. Try refreshing the
-                resume.
-              </p>
+              <p>PDF preview is temporarily unavailable.</p>
               <button
                 type="button"
                 className="jp-secondary-button"
@@ -418,7 +488,7 @@ export default function ResumeStudioPage() {
         </section>
       )}
 
-      {/* TAILORED RESUMES */}
+      {/* TAILORED RESUME MANAGEMENT */}
 
       <section className="jp-resume-section">
         <div className="jp-resume-section-heading">
@@ -430,29 +500,143 @@ export default function ResumeStudioPage() {
             </p>
           </div>
 
-          <span className="jp-resume-count">0 VERSIONS</span>
+          <span className="jp-resume-count">
+            {tailoredResumes.length} VERSIONS
+          </span>
         </div>
 
-        <div className="jp-resume-tailored-empty">
-          <div className="jp-resume-tailored-icon">
-            <Sparkles size={22} />
+        {!resume && (
+          <div className="jp-resume-locked-label">
+            Upload your master resume before creating tailored versions.
           </div>
+        )}
 
-          <div>
-            <strong>No tailored resumes yet</strong>
+        {resume && (
+          <div className="jp-tailored-upload-panel">
+            <div className="jp-tailored-upload-heading">
+              <Sparkles size={17} />
+              <strong>Add a tailored PDF version</strong>
+            </div>
 
-            <p>
-              AI-generated resumes will appear here with their company, job
-              title, creation date and PDF preview.
-            </p>
-          </div>
+            <div className="jp-tailored-upload-fields">
+              <input
+                type="text"
+                placeholder="Company name"
+                value={companyName}
+                onChange={(event) => setCompanyName(event.target.value)}
+                maxLength={120}
+              />
 
-          {!resume && (
-            <span className="jp-resume-locked-label">
-              Upload master resume first
+              <input
+                type="text"
+                placeholder="Job ID"
+                value={jobId}
+                onChange={(event) => setJobId(event.target.value)}
+                maxLength={120}
+              />
+
+              <button
+                type="button"
+                className="jp-primary-button"
+                disabled={
+                  tailoredUploadMutation.isPending ||
+                  !companyName.trim() ||
+                  !jobId.trim()
+                }
+                onClick={() => tailoredFileInputRef.current?.click()}
+              >
+                {tailoredUploadMutation.isPending ? (
+                  <RefreshCw size={14} className="jp-resume-spin" />
+                ) : (
+                  <UploadCloud size={14} />
+                )}
+                Upload Version
+              </button>
+
+              <input
+                ref={tailoredFileInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                hidden
+                onChange={handleTailoredInputChange}
+              />
+            </div>
+
+            <span className="jp-resume-file-hint">
+              PDF only · Maximum 10 MB · Company and job ID are required.
             </span>
-          )}
-        </div>
+          </div>
+        )}
+
+        {tailoredQuery.isLoading ? (
+          <div className="jp-resume-loading">
+            <RefreshCw size={17} className="jp-resume-spin" />
+            Loading tailored resumes...
+          </div>
+        ) : tailoredResumes.length === 0 ? (
+          <div className="jp-resume-tailored-empty">
+            <div className="jp-resume-tailored-icon">
+              <Sparkles size={22} />
+            </div>
+
+            <div>
+              <strong>No tailored resumes yet</strong>
+              <p>Your company-specific resume versions will appear here.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="jp-tailored-resume-list">
+            {tailoredResumes.map((item) => (
+              <article className="jp-tailored-resume-card" key={item.id}>
+                <div className="jp-resume-file-icon">
+                  <FileText size={22} />
+                </div>
+
+                <div className="jp-resume-file-details">
+                  <strong>{item.company_name}</strong>
+
+                  <div className="jp-resume-file-meta">
+                    <span>Job ID: {item.job_id}</span>
+                    <span className="jp-resume-meta-dot" />
+                    <span>{formatFileSize(item.size_bytes)}</span>
+                    <span className="jp-resume-meta-dot" />
+                    <span>{formatDate(item.created_at)}</span>
+                  </div>
+
+                  <span className="jp-resume-file-location">
+                    {item.original_filename}
+                  </span>
+                </div>
+
+                <div className="jp-resume-file-actions">
+                  <a
+                    className="jp-secondary-button"
+                    href={item.signed_url || undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-disabled={!item.signed_url}
+                    onClick={(event) => {
+                      if (!item.signed_url) event.preventDefault();
+                    }}
+                  >
+                    <ArrowDownToLine size={14} />
+                    PDF
+                  </a>
+
+                  <button
+                    type="button"
+                    className="jp-resume-delete-button"
+                    disabled={tailoredDeleteMutation.isPending}
+                    onClick={() => handleTailoredDelete(item.id)}
+                    title="Delete tailored resume"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

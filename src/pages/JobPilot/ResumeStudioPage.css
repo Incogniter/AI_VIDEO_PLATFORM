@@ -604,3 +604,114 @@
     min-height: 380px;
   }
 }
+/* =========================================
+   TAILORED RESUME MANAGEMENT
+========================================= */
+
+.jp-tailored-upload-panel {
+  margin-bottom: 18px;
+  padding: 15px;
+  border: 1px solid #39443b;
+  border-radius: 10px;
+  background: #111713;
+}
+
+.jp-tailored-upload-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 13px;
+  color: #c7f36b;
+  font-size: 12px;
+}
+
+.jp-tailored-upload-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 9px;
+}
+
+.jp-tailored-upload-fields input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  outline: none;
+  background: #1a211c;
+  color: #edf1e9;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.jp-tailored-upload-fields input:focus {
+  border-color: #c7f36b;
+}
+
+.jp-tailored-upload-fields input::placeholder {
+  color: #849083;
+}
+
+.jp-tailored-upload-fields .jp-primary-button {
+  min-height: 38px;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+
+.jp-tailored-upload-panel > .jp-resume-file-hint {
+  display: block;
+}
+
+.jp-tailored-resume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jp-tailored-resume-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #39443b;
+  border-radius: 9px;
+  background: #111713;
+}
+
+.jp-tailored-resume-card .jp-resume-file-actions {
+  flex-shrink: 0;
+}
+
+.jp-tailored-resume-card .jp-resume-file-details {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .jp-tailored-upload-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .jp-tailored-upload-fields .jp-primary-button {
+    width: 100%;
+  }
+
+  .jp-tailored-resume-card {
+    flex-wrap: wrap;
+  }
+
+  .jp-tailored-resume-card .jp-resume-file-details {
+    flex: 1 1 calc(100% - 60px);
+  }
+
+  .jp-tailored-resume-card .jp-resume-file-actions {
+    width: 100%;
+    padding-top: 9px;
+    border-top: 1px solid #303a32;
+  }
+
+  .jp-tailored-resume-card .jp-resume-file-actions .jp-secondary-button {
+    flex: 1;
+  }
+}
