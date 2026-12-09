@@ -1,5 +1,4 @@
 import logging
-
 from fastapi import (
     APIRouter,
     Depends,
@@ -11,13 +10,8 @@ from fastapi import (
     Query
 )
 import os
-
 from uuid import UUID
-
-from pydantic import ValidationError
-
 from app.api.LLM.schemas import ExtractedJob
-
 from app.api.MW.jobpilot.services.job_matching_service import (
     save_job_match,
 )
@@ -263,7 +257,6 @@ def get_auto_tailor_threshold() -> int:
 # =========================================================
 # PERSISTENT JOB MATCHING
 # =========================================================
-
 @router.post("/jobs/{job_id}/match")
 async def match_saved_job(
     job_id: str,
@@ -273,19 +266,7 @@ async def match_saved_job(
     ),
     db: Session = Depends(get_db),
 ):
-    """
-    Match a saved job against the authenticated user's Career Profile.
-
-    Results are persisted in jobpilot.user_jobs.
-
-    Cached results are reused unless force=true.
-    """
-
     user_id = str(user["id"])
-
-    # -----------------------------------------------------
-    # Validate UUID
-    # -----------------------------------------------------
 
     try:
         job_id = str(UUID(job_id))
@@ -294,10 +275,6 @@ async def match_saved_job(
             status_code=422,
             detail="Invalid job ID.",
         ) from exc
-
-    # -----------------------------------------------------
-    # Load job belonging to this user
-    # -----------------------------------------------------
 
     job_record = get_job_by_id(
         db=db,
@@ -311,23 +288,53 @@ async def match_saved_job(
             detail="Job not found in your discovered jobs.",
         )
 
+    # Retrieve the complete Career Profile record.
+    career_record = get_career_profile(db, user_id)
+
+    if not career_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Complete your Career Profile before matching jobs.",
+        )
+
+    candidate_profile = career_record.get("profile")
+
+    if not isinstance(candidate_profile, dict) or not candidate_profile:
+        raise HTTPException(
+            status_code=409,
+            detail="Your Career Profile is incomplete.",
+        )
+
+    profile_updated_at = career_record.get("updated_at")
+
+    if not profile_updated_at:
+        raise HTTPException(
+            status_code=409,
+            detail="Career Profile timestamp is unavailable.",
+        )
+
     threshold = get_auto_tailor_threshold()
 
-    # -----------------------------------------------------
-    # Return cached matching result when available
-    # -----------------------------------------------------
-
     cached_result = job_record.get("match_result")
+    cached_profile_updated_at = job_record.get(
+        "match_profile_updated_at"
+    )
+
+    # PostgreSQL JSONB is normally returned as a dictionary.
+    # Do not reuse a cached result if the profile has changed.
+    profile_is_current = (
+        cached_profile_updated_at is not None
+        and cached_profile_updated_at == profile_updated_at
+    )
 
     if (
         not force
+        and profile_is_current
         and isinstance(cached_result, dict)
         and cached_result
         and job_record.get("match_score") is not None
     ):
-        cached_score = int(
-            job_record["match_score"]
-        )
+        cached_score = int(job_record["match_score"])
 
         eligible = (
             cached_score >= threshold
@@ -350,22 +357,7 @@ async def match_saved_job(
             },
         }
 
-    # -----------------------------------------------------
-    # Load Career Profile
-    # -----------------------------------------------------
-
-    candidate_profile = get_required_candidate_profile(
-        db,
-        user_id,
-    )
-
-    # -----------------------------------------------------
-    # Construct ExtractedJob from stored job information
-    # -----------------------------------------------------
-
-    extracted_data = job_record.get(
-        "extracted_data"
-    )
+    extracted_data = job_record.get("extracted_data")
 
     if not isinstance(extracted_data, dict):
         extracted_data = {}
@@ -385,23 +377,15 @@ async def match_saved_job(
     }
 
     try:
-        extracted_job = ExtractedJob.model_validate(
-            job_payload
-        )
+        extracted_job = ExtractedJob.model_validate(job_payload)
 
     except ValidationError as exc:
-        logger.exception(
-            "Stored job data could not be validated."
-        )
+        logger.exception("Stored job data could not be validated.")
 
         raise HTTPException(
             status_code=422,
             detail="This job does not contain valid extracted information.",
         ) from exc
-
-    # -----------------------------------------------------
-    # Execute Gemini matching
-    # -----------------------------------------------------
 
     result = await execute_llm(
         lambda: match_candidate_to_job(
@@ -412,20 +396,13 @@ async def match_saved_job(
 
     match_data = result.model_dump()
 
-    # -----------------------------------------------------
-    # Persist result
-    # -----------------------------------------------------
-
     save_job_match(
         db=db,
         user_id=user_id,
         job_id=job_id,
         match_result=match_data,
+        profile_updated_at=profile_updated_at,
     )
-
-    # -----------------------------------------------------
-    # Determine resume-tailoring eligibility
-    # -----------------------------------------------------
 
     eligible = (
         match_data["match_score"] >= threshold
@@ -443,7 +420,8 @@ async def match_saved_job(
             "threshold": threshold,
             "status": "not_started",
         },
-    }
+    }    
+
 # =========================================================
 # JOB DISCOVERY AND PERSISTENCE
 # =========================================================

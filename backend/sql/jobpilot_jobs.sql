@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS jobpilot.user_jobs (
 
     match_result JSONB NOT NULL DEFAULT '{}'::jsonb,
 
+    match_profile_updated_at TIMESTAMPTZ,
     tailoring_status VARCHAR(30) NOT NULL DEFAULT 'not_started',
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

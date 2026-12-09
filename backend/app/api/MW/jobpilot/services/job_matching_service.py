@@ -14,12 +14,11 @@ def save_job_match(
     user_id: str,
     job_id: str,
     match_result: dict,
+    profile_updated_at,
 ):
     """
-    Persist a user's AI matching result for a specific job.
-
-    The update is scoped to user_id + job_id so users cannot
-    modify another user's matching information.
+    Persist a matching result and the Career Profile version
+    used to calculate it.
     """
 
     try:
@@ -29,16 +28,16 @@ def save_job_match(
                 SET
                     match_score = :match_score,
                     match_result = CAST(:match_result AS JSONB),
+                    match_profile_updated_at = :profile_updated_at,
                     updated_at = NOW()
-
                 WHERE
                     user_id = :user_id
                     AND job_id = :job_id
-
                 RETURNING
                     job_id,
                     match_score,
                     match_result,
+                    match_profile_updated_at,
                     updated_at
             """),
             {
@@ -46,19 +45,18 @@ def save_job_match(
                 "job_id": job_id,
                 "match_score": match_result["match_score"],
                 "match_result": json.dumps(match_result),
+                "profile_updated_at": profile_updated_at,
             },
         ).mappings().first()
 
         if not row:
             db.rollback()
-
             raise HTTPException(
                 status_code=404,
                 detail="Job not found in your discovered jobs.",
             )
 
         db.commit()
-
         return dict(row)
 
     except HTTPException:
@@ -66,10 +64,7 @@ def save_job_match(
 
     except SQLAlchemyError as exc:
         db.rollback()
-
-        logger.exception(
-            "Could not save JobPilot match result."
-        )
+        logger.exception("Could not save JobPilot match result.")
 
         raise HTTPException(
             status_code=503,
