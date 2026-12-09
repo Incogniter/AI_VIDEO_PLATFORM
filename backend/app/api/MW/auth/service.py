@@ -7,13 +7,13 @@ from uuid import UUID
 import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from matplotlib.pylab import Callable
 from sqlalchemy import text
+from collections.abc import Callable
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from MW.AI_VIDEO_PLATFORM.backend.app.api.MW.auth.constant import ROLE_HIERARCHY, ROLE_INHERITANCE, ROLE_PERMISSIONS
-from MW.AI_VIDEO_PLATFORM.backend.app.db.session import get_db
+from app.api.MW.auth.constant import ROLE_HIERARCHY, ROLE_INHERITANCE, ROLE_PERMISSIONS
+from app.db.session import get_db
 from app.core.config import get_settings
 
 bearer_scheme = HTTPBearer(auto_error=False)
