@@ -1,5 +1,3 @@
-from typing import Any
-
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -16,29 +14,19 @@ class JobDescriptionRequest(BaseModel):
         max_length=30000,
     )
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class CandidateJobRequest(BaseModel):
-    candidate_profile: dict[str, Any] = Field(
-        min_length=1,
-    )
-
     job: ExtractedJob
 
-    model_config = ConfigDict(
-        extra="forbid",
-    )
+    model_config = ConfigDict(extra="forbid")
 
 
 class ResumeTailoringRequest(BaseModel):
-    candidate_profile: dict[str, Any] = Field(
-        min_length=1,
-    )
-
     job: ExtractedJob
 
-    model_config = ConfigDict(
-        extra="forbid",
-    )
+    model_config = ConfigDict(extra="forbid")
 
 
 class EmailClassificationRequest(BaseModel):
@@ -51,6 +39,8 @@ class EmailClassificationRequest(BaseModel):
         default="",
         max_length=30000,
     )
+
+    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
     def validate_email_content(self):
