@@ -16,6 +16,11 @@ from app.api.LLM.schemas import ExtractedJob
 from app.api.MW.jobpilot.services.job_matching_service import (
     save_job_match,
 )
+from datetime import date
+
+from app.api.MW.jobpilot.services.job_discovery_service import (
+    discover_jobs,
+)
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -857,3 +862,40 @@ async def generate_job_tailored_resume(
         "success": True,
         "resume": result,
     }
+# =========================================================
+# PUBLIC JOB DISCOVERY
+# =========================================================
+
+@router.get("/discover")
+async def discover_public_jobs(
+    posted_after: date = Query(...),
+    posted_before: date = Query(...),
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    career_record = get_career_profile(
+        db,
+        str(user["id"]),
+    )
+
+    if not career_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Complete your Career Profile first.",
+        )
+
+    profile = career_record.get("profile")
+
+    if not isinstance(profile, dict):
+        raise HTTPException(
+            status_code=409,
+            detail="Career Profile is incomplete.",
+        )
+
+    return await discover_jobs(
+        profile=profile,
+        posted_after=posted_after,
+        posted_before=posted_before,
+    )
