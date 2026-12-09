@@ -3,7 +3,7 @@ name: Build and Deploy Frontend
 on:
   push:
     branches:
-      - 'FE/Production'
+      - 'feature/frontend_FE'
     paths:
       - '**'
       - '.github/workflows/frontend-deploy.yml'
