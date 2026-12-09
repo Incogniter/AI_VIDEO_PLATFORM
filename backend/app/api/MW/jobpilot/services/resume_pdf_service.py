@@ -4,7 +4,6 @@ from html import escape
 from typing import Any
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -26,6 +25,10 @@ ACCENT = colors.HexColor("#173B72")
 RULE = colors.HexColor("#D9E0EA")
 
 
+# =========================================================
+# VALUE HELPERS
+# =========================================================
+
 def _value(value: Any) -> str:
     if value is None:
         return ""
@@ -41,6 +44,10 @@ def _value(value: Any) -> str:
 
 
 def _safe(value: Any) -> str:
+    """
+    Escape content before inserting it into ReportLab
+    Paragraph markup.
+    """
     return escape(_value(value)).replace("\n", "<br/>")
 
 
@@ -55,6 +62,15 @@ def _string_list(value: Any) -> list[str]:
     ]
 
 
+def _normalize_key(value: Any) -> str:
+    """
+    Normalize employer, role and project names for matching.
+    """
+    return " ".join(
+        _value(value).casefold().split()
+    )
+
+
 def _date_range(item: dict) -> str:
     start = _value(item.get("start_date"))
     end = _value(item.get("end_date"))
@@ -63,9 +79,101 @@ def _date_range(item: dict) -> str:
         end = "Present"
 
     return " – ".join(
-        part for part in (start, end) if part
+        part
+        for part in (start, end)
+        if part
     )
 
+
+# =========================================================
+# TAILORED CONTENT MAPPING
+# =========================================================
+
+def _get_tailored_experience(
+    tailored_content: dict,
+) -> dict[tuple[str, str], list[str]]:
+    """
+    Map AI-generated experience bullets to the original
+    employer and role.
+
+    The first valid entry wins if Gemini returns duplicates.
+    """
+    result: dict[tuple[str, str], list[str]] = {}
+
+    entries = tailored_content.get("experience", [])
+
+    if not isinstance(entries, list):
+        return result
+
+    for entry in entries:
+
+        if not isinstance(entry, dict):
+            continue
+
+        company = _normalize_key(
+            entry.get("company")
+        )
+
+        role = _normalize_key(
+            entry.get("role")
+        )
+
+        bullets = _string_list(
+            entry.get("bullets")
+        )
+
+        if not company or not role or not bullets:
+            continue
+
+        key = (company, role)
+
+        if key not in result:
+            result[key] = bullets
+
+    return result
+
+
+def _get_tailored_projects(
+    tailored_content: dict,
+) -> dict[str, list[str]]:
+    """
+    Map AI-generated project bullets to the original
+    project name.
+
+    The first valid entry wins if Gemini returns duplicates.
+    """
+    result: dict[str, list[str]] = {}
+
+    entries = tailored_content.get("projects", [])
+
+    if not isinstance(entries, list):
+        return result
+
+    for entry in entries:
+
+        if not isinstance(entry, dict):
+            continue
+
+        name = _normalize_key(
+            entry.get("name")
+        )
+
+        bullets = _string_list(
+            entry.get("bullets")
+        )
+
+        if not name or not bullets:
+            continue
+
+        if name not in result:
+            result[name] = bullets
+
+    return result
+
+
+# =========================================================
+# PDF STYLES
+# =========================================================
 
 def _styles() -> dict:
     base = getSampleStyleSheet()
@@ -163,6 +271,10 @@ def _styles() -> dict:
     }
 
 
+# =========================================================
+# PDF ELEMENT HELPERS
+# =========================================================
+
 def _section(title: str, styles: dict) -> list:
     return [
         Paragraph(
@@ -178,7 +290,10 @@ def _section(title: str, styles: dict) -> list:
     ]
 
 
-def _bullet(value: str, styles: dict) -> Paragraph:
+def _bullet(
+    value: str,
+    styles: dict,
+) -> Paragraph:
     return Paragraph(
         f"&#8226;&nbsp; {_safe(value)}",
         styles["bullet"],
@@ -216,6 +331,10 @@ def _footer(canvas, document) -> None:
     canvas.restoreState()
 
 
+# =========================================================
+# RESUME PDF GENERATION
+# =========================================================
+
 def generate_resume_pdf(
     career_profile: dict,
     tailored_content: dict,
@@ -224,24 +343,41 @@ def generate_resume_pdf(
     """
     Generate an ATS-friendly A4 resume PDF.
 
-    Career Profile is the source of truth for:
-    - Identity
+    Career Profile remains the source of truth for:
+
+    - Candidate identity
     - Employment history
+    - Employer names
+    - Job titles
     - Employment dates
-    - Projects
+    - Employment locations
+    - Project names
     - Education
     - Certifications
+    - Technologies
     - Skills
 
     AI-generated content is used for:
+
     - Professional summary
     - Reordering existing skills
+    - Rewriting existing experience bullets
+    - Rewriting existing project bullets
 
-    AI-generated employment history and qualifications
-    are deliberately not accepted by this generator.
+    AI-generated content is matched against original
+    employers, roles and projects before rendering.
+
+    Original career details are never replaced by AI output.
     """
 
-    if not isinstance(career_profile, dict) or not career_profile:
+    # --------------------------------------------------
+    # Validate input
+    # --------------------------------------------------
+
+    if (
+        not isinstance(career_profile, dict)
+        or not career_profile
+    ):
         raise ValueError(
             "A non-empty Career Profile is required."
         )
@@ -285,7 +421,9 @@ def generate_resume_pdf(
         )
 
     contact_line = " | ".join(
-        part for part in contact_parts if part
+        part
+        for part in contact_parts
+        if part
     )
 
     story.append(
@@ -335,6 +473,7 @@ def generate_resume_pdf(
     )
 
     if summary:
+
         story.extend(
             _section(
                 "Professional Summary",
@@ -375,6 +514,9 @@ def generate_resume_pdf(
     selected_skills = []
     seen_skills = set()
 
+    # AI ordering is preferred, but only existing skills
+    # from the Career Profile are accepted.
+
     for item in ai_skills + profile_skills:
 
         canonical = allowed_skills.get(
@@ -384,11 +526,13 @@ def generate_resume_pdf(
         if not canonical:
             continue
 
-        if canonical.casefold() in seen_skills:
+        normalized = canonical.casefold()
+
+        if normalized in seen_skills:
             continue
 
         selected_skills.append(canonical)
-        seen_skills.add(canonical.casefold())
+        seen_skills.add(normalized)
 
     if selected_skills:
 
@@ -421,10 +565,16 @@ def generate_resume_pdf(
             )
         )
 
+        tailored_experience = _get_tailored_experience(
+            tailored_content
+        )
+
         for item in experiences:
 
             if not isinstance(item, dict):
                 continue
+
+            # Original Career Profile values are authoritative.
 
             company = _value(
                 item.get("company")
@@ -468,22 +618,42 @@ def generate_resume_pdf(
                     )
                 )
 
-            bullets = _string_list(
+            # Original responsibilities are the fallback.
+
+            original_bullets = _string_list(
                 item.get("responsibilities")
             )
 
             if (
-                not bullets
+                not original_bullets
                 and _value(item.get("description"))
             ):
-                bullets = [
+                original_bullets = [
                     _value(item.get("description"))
                 ]
 
+            # Match AI content using exact normalized
+            # company and role names.
+
+            experience_key = (
+                _normalize_key(company),
+                _normalize_key(role),
+            )
+
+            bullets = tailored_experience.get(
+                experience_key,
+                original_bullets,
+            )
+
             for bullet in bullets:
                 block.append(
-                    _bullet(bullet, styles)
+                    _bullet(
+                        bullet,
+                        styles,
+                    )
                 )
+
+            # Technologies always come from Career Profile.
 
             technologies = _string_list(
                 item.get("technologies")
@@ -500,7 +670,9 @@ def generate_resume_pdf(
                     )
                 )
 
-            block.append(Spacer(1, 4))
+            block.append(
+                Spacer(1, 4)
+            )
 
             story.append(
                 KeepTogether(block)
@@ -521,10 +693,16 @@ def generate_resume_pdf(
             )
         )
 
+        tailored_projects = _get_tailored_projects(
+            tailored_content
+        )
+
         for item in projects:
 
             if not isinstance(item, dict):
                 continue
+
+            # Original project name is authoritative.
 
             name = _value(
                 item.get("name")
@@ -540,29 +718,43 @@ def generate_resume_pdf(
                 )
             ]
 
+            # Original project content is the fallback.
+
+            original_bullets = []
+
             description = _value(
                 item.get("description")
             )
 
             if description:
-                block.append(
-                    Paragraph(
-                        _safe(description),
-                        styles["body"],
-                    )
+                original_bullets.append(
+                    description
                 )
 
-            achievements = _string_list(
-                item.get("achievements")
+            original_bullets.extend(
+                _string_list(
+                    item.get("achievements")
+                )
             )
 
-            for achievement in achievements:
+            # Match using the exact normalized project name.
+
+            project_key = _normalize_key(name)
+
+            project_bullets = tailored_projects.get(
+                project_key,
+                original_bullets,
+            )
+
+            for bullet in project_bullets:
                 block.append(
                     _bullet(
-                        achievement,
+                        bullet,
                         styles,
                     )
                 )
+
+            # Technologies always come from Career Profile.
 
             technologies = _string_list(
                 item.get("technologies")
@@ -591,7 +783,9 @@ def generate_resume_pdf(
                     )
                 )
 
-            block.append(Spacer(1, 3))
+            block.append(
+                Spacer(1, 3)
+            )
 
             story.append(
                 KeepTogether(block)
@@ -675,6 +869,8 @@ def generate_resume_pdf(
     # Certifications
     # --------------------------------------------------
 
+    # Certifications are never taken from Gemini.
+
     certifications = _string_list(
         career_profile.get("certifications")
     )
@@ -712,8 +908,14 @@ def generate_resume_pdf(
 
     buffer = io.BytesIO()
 
+    job_data = (
+        job
+        if isinstance(job, dict)
+        else {}
+    )
+
     job_title = _value(
-        (job or {}).get("job_title")
+        job_data.get("job_title")
     )
 
     document = SimpleDocTemplate(
