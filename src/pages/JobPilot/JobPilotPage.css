@@ -1,28 +1,34 @@
-/* =========================================
-   JOBPILOT — GLOBAL
-========================================= */
-
+/* JobPilot — compact, viewport-fitted layout */
 .jobpilot-setup,
-.jobpilot-page {
+.jobpilot-page,
+.jobpilot-loading {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   color: #f1f3ed;
-  min-height: calc(100vh - 110px);
   font-family: inherit;
 }
 
+.jobpilot-setup *,
+.jobpilot-page *,
+.jobpilot-loading * {
+  box-sizing: border-box;
+}
+
 .jobpilot-loading {
-  min-height: 60vh;
+  min-height: 45vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
   color: #a1aaa0;
   font-size: 12px;
 }
 
 .jobpilot-loader {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: 2px solid #30382f;
   border-top-color: #c7f36b;
   border-radius: 50%;
@@ -30,52 +36,54 @@
 }
 
 @keyframes jobpilot-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  to { transform: rotate(360deg); }
 }
 
-/* =========================================
-   SETUP HEADER
-========================================= */
-
+/* Resume setup */
 .jobpilot-setup {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 22px 0 56px;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: clamp(8px, 1.5vh, 18px) clamp(12px, 2vw, 24px);
 }
 
 .jobpilot-setup-topline {
+  flex: 0 0 auto;
+  min-height: 42px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 24px;
+  gap: 10px;
+  padding-bottom: 9px;
   border-bottom: 1px solid #282d2a;
 }
 
 .jobpilot-brand-lockup {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: 9px;
+  font-size: 12px;
   font-weight: 850;
-  letter-spacing: 1.4px;
+  letter-spacing: 1.3px;
 }
 
 .jobpilot-brand-lockup small {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   color: #818a82;
-  font-size: 8px;
-  letter-spacing: 1.6px;
+  font-size: 7px;
+  letter-spacing: 1.4px;
 }
 
 .jobpilot-brand-icon {
-  width: 37px;
-  height: 37px;
+  width: 33px;
+  height: 33px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: 9px;
   background: #c7f36b;
   color: #171b13;
 }
@@ -84,39 +92,45 @@
 .jobpilot-ready-tag {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
   border: 1px solid #38452d;
   border-radius: 30px;
-  padding: 8px 11px;
+  padding: 6px 9px;
   color: #c7f36b;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: .8px;
+  white-space: nowrap;
 }
 
-/* =========================================
-   RESUME SETUP CONTENT
-========================================= */
-
 .jobpilot-setup-content {
-  max-width: 660px;
-  margin: 65px auto 0;
+  width: min(100%, 590px);
+  min-height: 0;
+  margin: auto;
+  padding: clamp(8px, 1.8vh, 20px) 0;
 }
 
 .jobpilot-step-label,
 .jobpilot-eyebrow,
 .jobpilot-section-heading > div > span {
   color: #9ba398;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 1.7px;
+  letter-spacing: 1.4px;
+}
+
+.jobpilot-step-label {
+  display: flex;
+  align-items: center;
 }
 
 .jobpilot-step-label span {
+  width: 22px;
+  height: 22px;
   display: inline-grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
   margin-right: 8px;
   border: 1px solid #59634c;
   border-radius: 50%;
@@ -124,10 +138,11 @@
 }
 
 .jobpilot-setup-content h1 {
-  margin: 22px 0 14px;
-  font-size: clamp(40px, 6vw, 62px);
-  line-height: 1.04;
-  letter-spacing: -2.8px;
+  max-width: 620px;
+  margin: 12px 0 8px;
+  font-size: clamp(30px, 4.5vw, 48px);
+  line-height: 1.02;
+  letter-spacing: -1.9px;
   font-weight: 800;
 }
 
@@ -137,38 +152,36 @@
 }
 
 .jobpilot-setup-description {
-  max-width: 550px;
+  max-width: 520px;
   margin: 0;
   color: #a5ada4;
-  font-size: 14px;
-  line-height: 1.8;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-/* =========================================
-   UPLOAD CARD
-========================================= */
-
 .jobpilot-upload-card {
-  margin-top: 34px;
-  padding: 13px;
+  margin-top: clamp(10px, 1.8vh, 18px);
+  padding: 10px;
   border: 1px solid #303832;
-  border-radius: 17px;
+  border-radius: 14px;
   background: linear-gradient(145deg, #171c19, #111514);
-  box-shadow: 0 20px 55px #0003;
+  box-shadow: 0 15px 40px #0003;
 }
 
 .jobpilot-dropzone {
-  min-height: 245px;
+  min-height: clamp(155px, 25vh, 225px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 7px;
+  padding: 12px;
   border: 1px dashed #59664c;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #c7f36b08;
   cursor: pointer;
   transition: .2s;
+  text-align: center;
 }
 
 .jobpilot-dropzone:hover,
@@ -178,24 +191,17 @@
 }
 
 .jobpilot-upload-icon {
-  width: 53px;
-  height: 53px;
+  width: 43px;
+  height: 43px;
   display: grid;
   place-items: center;
-  border-radius: 15px;
+  border-radius: 12px;
   background: #c7f36b18;
   color: #c7f36b;
 }
 
-.jobpilot-dropzone > strong {
-  margin-top: 5px;
-  font-size: 15px;
-}
-
-.jobpilot-dropzone > span {
-  color: #929b91;
-  font-size: 12px;
-}
+.jobpilot-dropzone > strong { font-size: 13px; }
+.jobpilot-dropzone > span { color: #929b91; font-size: 11px; }
 
 .jobpilot-dropzone > span button {
   padding: 0;
@@ -208,55 +214,53 @@
 }
 
 .jobpilot-dropzone > small {
-  margin-top: 7px;
+  margin-top: 3px;
   color: #788178;
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .jobpilot-upload-error {
-  padding: 10px 12px;
+  padding: 8px 10px 2px;
   color: #ffaaa4;
-  font-size: 12px;
+  font-size: 11px;
 }
 
-/* =========================================
-   SELECTED RESUME
-========================================= */
-
 .jobpilot-resume-selected {
+  min-height: 100px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 24px 18px;
+  gap: 12px;
+  padding: 15px 12px;
 }
 
 .jobpilot-pdf-icon {
-  width: 48px;
-  height: 54px;
+  width: 43px;
+  height: 48px;
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  border-radius: 10px;
+  border-radius: 9px;
   background: #c7f36b17;
   color: #c7f36b;
 }
 
 .jobpilot-resume-meta {
-  display: grid;
-  gap: 5px;
   min-width: 0;
   flex: 1;
+  display: grid;
+  gap: 4px;
 }
 
 .jobpilot-resume-meta strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .jobpilot-resume-meta > span {
   color: #89938a;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .jobpilot-resume-meta em {
@@ -264,17 +268,18 @@
   align-items: center;
   gap: 5px;
   color: #c7f36b;
-  font-size: 10px;
+  font-size: 9px;
   font-style: normal;
 }
 
 .jobpilot-icon-action {
-  width: 35px;
-  height: 35px;
+  width: 32px;
+  height: 32px;
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
   border: 1px solid #343c35;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #171c19;
   color: #a3aaa2;
   cursor: pointer;
@@ -285,28 +290,24 @@
   border-color: #77453f;
 }
 
-/* =========================================
-   BUTTONS
-========================================= */
-
 .jobpilot-resume-actions {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  padding: 13px 5px 3px;
+  gap: 8px;
+  padding: 9px 2px 1px;
   border-top: 1px solid #2b322d;
 }
 
 .jobpilot-primary-button,
 .jobpilot-secondary-button {
-  min-height: 42px;
+  min-height: 38px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  padding: 0 16px;
-  border-radius: 9px;
-  font-size: 12px;
+  gap: 8px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 11px;
   font-weight: 750;
   cursor: pointer;
 }
@@ -317,9 +318,7 @@
   color: #171b13;
 }
 
-.jobpilot-primary-button:hover {
-  background: #d8ffa0;
-}
+.jobpilot-primary-button:hover { background: #d8ffa0; }
 
 .jobpilot-secondary-button {
   border: 1px solid #394139;
@@ -327,79 +326,75 @@
   color: #c5cdc2;
 }
 
-/* =========================================
-   SECURITY / ASSURANCE
-========================================= */
-
 .jobpilot-setup-assurance {
   display: flex;
   flex-wrap: wrap;
-  gap: 17px;
-  margin-top: 21px;
+  justify-content: center;
+  gap: 8px 15px;
+  margin-top: 12px;
 }
 
 .jobpilot-setup-assurance > div,
-.jobpilot-setup-footnote,
 .jobpilot-session-note {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: #929b91;
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .jobpilot-setup-assurance svg,
-.jobpilot-setup-footnote svg,
 .jobpilot-session-note svg {
-  color: #c7f36b;
   flex-shrink: 0;
+  color: #c7f36b;
 }
 
-.jobpilot-setup-footnote {
-  margin-top: 34px;
-  padding-top: 17px;
-  border-top: 1px solid #282e29;
-}
-
-/* =========================================
-   DASHBOARD HEADER
-========================================= */
-
+/* Dashboard */
 .jobpilot-page {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   max-width: 1250px;
   margin: 0 auto;
-  padding: 22px 0 50px;
+  padding: clamp(8px, 1.5vh, 18px) clamp(12px, 2vw, 24px);
 }
 
 .jobpilot-header {
+  flex: 0 0 auto;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
 }
 
+.jobpilot-header-copy { min-width: 0; }
+
 .jobpilot-header h1 {
-  margin: 12px 0 8px;
-  font-size: clamp(30px, 4vw, 44px);
-  letter-spacing: -1.8px;
-  line-height: 1.1;
+  margin: 6px 0 5px;
+  font-size: clamp(25px, 3.4vw, 39px);
+  letter-spacing: -1.5px;
+  line-height: 1.04;
 }
 
 .jobpilot-header p {
   margin: 0;
   color: #9da69c;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .jobpilot-resume-chip {
-  max-width: 310px;
+  max-width: 260px;
+  min-width: 175px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 10px;
   border: 1px solid #343d34;
-  border-radius: 11px;
+  border-radius: 10px;
   background: #171c19;
   color: #e8ede4;
   text-align: left;
@@ -407,323 +402,413 @@
 }
 
 .jobpilot-chip-file {
-  width: 34px;
-  height: 36px;
+  width: 30px;
+  height: 32px;
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #c7f36b18;
   color: #c7f36b;
 }
 
 .jobpilot-resume-chip > span:nth-child(2) {
-  display: grid;
-  gap: 4px;
   min-width: 0;
   flex: 1;
+  display: grid;
+  gap: 3px;
 }
 
-.jobpilot-resume-chip strong {
-  font-size: 10px;
-}
+.jobpilot-resume-chip strong { font-size: 9px; }
 
 .jobpilot-resume-chip small {
-  max-width: 210px;
+  max-width: 190px;
   overflow: hidden;
   color: #929c91;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobpilot-welcome-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: clamp(10px, 1.8vh, 18px);
+  padding: 10px 12px;
+  border: 1px solid #3b4b30;
+  border-radius: 11px;
+  background: linear-gradient(100deg, #c7f36b12, #161c17);
+}
+
+.jobpilot-welcome-mark {
+  width: 33px;
+  height: 33px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  background: #c7f36b1c;
+  color: #c7f36b;
+}
+
+.jobpilot-welcome-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.jobpilot-welcome-banner strong { font-size: 10px; }
+
+.jobpilot-welcome-banner > div:nth-child(2) span {
+  overflow: hidden;
+  color: #9da69b;
   font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* =========================================
-   WELCOME BANNER
-========================================= */
-
-.jobpilot-welcome-banner {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  margin-top: 30px;
-  padding: 16px 18px;
-  border: 1px solid #3b4b30;
-  border-radius: 13px;
-  background: linear-gradient(100deg, #c7f36b12, #161c17);
-}
-
-.jobpilot-welcome-mark {
-  width: 39px;
-  height: 39px;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  background: #c7f36b1c;
-  color: #c7f36b;
-}
-
-.jobpilot-welcome-banner > div:nth-child(2) {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-
-.jobpilot-welcome-banner strong {
-  font-size: 12px;
-}
-
-.jobpilot-welcome-banner > div:nth-child(2) span {
-  color: #9da69b;
-  font-size: 11px;
-}
-
-/* =========================================
-   DASHBOARD SECTION
-========================================= */
+.jobpilot-ready-tag { padding: 5px 8px; font-size: 7px; }
 
 .jobpilot-section-heading {
+  flex: 0 0 auto;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin: 34px 0 16px;
+  margin: clamp(12px, 2vh, 22px) 0 9px;
 }
 
 .jobpilot-section-heading h2 {
-  margin: 6px 0 0;
-  font-size: 21px;
-  letter-spacing: -.5px;
+  margin: 3px 0 0;
+  font-size: 17px;
+  letter-spacing: -.4px;
 }
 
 .jobpilot-coming-soon {
   color: #899288;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: 1.2px;
+  letter-spacing: 1px;
 }
 
-/* =========================================
-   STAT CARDS
-========================================= */
-
 .jobpilot-stat-grid {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 13px;
+  gap: 10px;
 }
 
 .jobpilot-stat-card {
+  min-width: 0;
   display: grid;
-  gap: 8px;
-  padding: 17px;
+  grid-template-columns: 30px 1fr;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+  padding: 10px 11px;
   border: 1px solid #2d352f;
-  border-radius: 13px;
+  border-radius: 11px;
   background: #151a17;
 }
 
 .jobpilot-stat-icon {
-  width: 34px;
-  height: 34px;
+  width: 29px;
+  height: 29px;
   display: grid;
+  grid-row: span 2;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #c7f36b15;
   color: #c7f36b;
 }
 
 .jobpilot-stat-card small {
+  overflow: hidden;
   color: #a3aca1;
-  font-size: 11px;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .jobpilot-stat-card strong {
-  font-size: 27px;
+  font-size: 20px;
   line-height: 1;
 }
 
 .jobpilot-stat-card em {
+  grid-column: 2;
   color: #788278;
-  font-size: 10px;
+  font-size: 8px;
   font-style: normal;
 }
 
-/* =========================================
-   NEXT STEPS
-========================================= */
+.jobpilot-next-heading { margin-top: clamp(12px, 2vh, 20px); }
 
 .jobpilot-next-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 13px;
-  margin-top: 15px;
+  gap: 10px;
 }
 
 .jobpilot-next-card {
-  min-height: 205px;
-  padding: 18px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
   border: 1px solid #2d352f;
-  border-radius: 13px;
+  border-radius: 11px;
   background: linear-gradient(145deg, #171c19, #121614);
 }
 
 .jobpilot-card-icon {
-  width: 37px;
-  height: 37px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
-  margin-bottom: 18px;
-  border-radius: 10px;
+  margin-bottom: 10px;
+  border-radius: 9px;
   background: #c7f36b15;
   color: #c7f36b;
 }
 
 .jobpilot-card-kicker {
   color: #8f9b8c;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1.2px;
-}
-
-.jobpilot-next-card h3 {
-  margin: 9px 0 7px;
-  font-size: 14px;
-}
-
-.jobpilot-next-card p {
-  min-height: 48px;
-  margin: 0;
-  color: #929c91;
-  font-size: 11px;
-  line-height: 1.65;
-}
-
-.jobpilot-card-status {
-  display: inline-block;
-  margin-top: 14px;
-  color: #c7f36b;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 1px;
 }
 
-/* =========================================
-   SESSION NOTE
-========================================= */
-
-.jobpilot-session-note {
-  align-items: flex-start;
-  margin-top: 22px;
-  padding: 13px 14px;
-  border: 1px solid #333d32;
-  border-radius: 10px;
-  background: #c7f36b08;
-  line-height: 1.6;
+.jobpilot-next-card h3 {
+  margin: 6px 0 5px;
+  font-size: 12px;
 }
 
-/* =========================================
-   MOBILE
-========================================= */
+.jobpilot-next-card p {
+  margin: 0;
+  color: #929c91;
+  font-size: 9px;
+  line-height: 1.45;
+}
 
-@media (max-width: 760px) {
+.jobpilot-card-status {
+  margin-top: auto;
+  padding-top: 9px;
+  color: #c7f36b;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .8px;
+}
+
+.jobpilot-session-note {
+  flex: 0 0 auto;
+  align-items: center;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid #333d32;
+  border-radius: 9px;
+  background: #c7f36b08;
+  line-height: 1.4;
+}
+
+/* Narrow phones, including 6-inch class devices */
+@media (max-width: 600px) {
   .jobpilot-setup,
   .jobpilot-page {
-    min-height: 0;
-    padding: 12px 0 35px;
+    padding: 7px 10px;
   }
 
   .jobpilot-setup-content {
-    margin-top: 42px;
+    width: 100%;
+    padding: 8px 0;
   }
 
   .jobpilot-setup-content h1 {
-    font-size: 43px;
-    letter-spacing: -2px;
+    max-width: 440px;
+    margin: 9px 0 6px;
+    font-size: clamp(27px, 8vw, 36px);
+    letter-spacing: -1.4px;
   }
 
   .jobpilot-setup-description {
-    font-size: 12px;
+    font-size: 10px;
+    line-height: 1.35;
   }
 
-  .jobpilot-admin-pill {
-    font-size: 8px;
-    padding: 7px 9px;
+  .jobpilot-upload-card {
+    margin-top: 9px;
+    padding: 8px;
   }
+
+  .jobpilot-dropzone {
+    min-height: clamp(130px, 20dvh, 175px);
+    gap: 5px;
+    padding: 9px;
+  }
+
+  .jobpilot-upload-icon {
+    width: 37px;
+    height: 37px;
+  }
+
+  .jobpilot-dropzone > strong { font-size: 11px; }
+  .jobpilot-dropzone > span { font-size: 10px; }
+  .jobpilot-dropzone > small { font-size: 8px; }
 
   .jobpilot-setup-assurance {
     display: grid;
-    gap: 11px;
+    grid-template-columns: 1fr 1fr;
+    justify-content: start;
+    gap: 7px 8px;
+    margin-top: 9px;
   }
 
+  .jobpilot-setup-assurance > div { font-size: 8px; }
+
   .jobpilot-header {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
+    gap: 8px;
   }
 
   .jobpilot-header h1 {
-    font-size: 34px;
+    margin: 4px 0;
+    font-size: clamp(23px, 7vw, 30px);
   }
+
+  .jobpilot-header p { font-size: 9px; }
 
   .jobpilot-resume-chip {
     width: 100%;
     max-width: none;
-    box-sizing: border-box;
+    min-height: 37px;
+    padding: 5px 8px;
+  }
+
+  .jobpilot-chip-file {
+    width: 26px;
+    height: 27px;
   }
 
   .jobpilot-welcome-banner {
-    align-items: flex-start;
-    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 8px;
+    padding: 7px 8px;
   }
 
-  .jobpilot-ready-tag {
-    margin-left: 52px;
+  .jobpilot-welcome-mark {
+    width: 27px;
+    height: 27px;
   }
 
-  .jobpilot-stat-grid,
-  .jobpilot-next-grid {
-    grid-template-columns: 1fr;
+  .jobpilot-welcome-banner strong { font-size: 9px; }
+  .jobpilot-welcome-banner > div:nth-child(2) span { font-size: 8px; }
+  .jobpilot-ready-tag { padding: 4px 6px; font-size: 6px; }
+
+  .jobpilot-section-heading {
+    margin: 9px 0 6px;
+  }
+
+  .jobpilot-section-heading h2 { font-size: 14px; }
+
+  .jobpilot-stat-grid {
+    gap: 6px;
   }
 
   .jobpilot-stat-card {
-    grid-template-columns: 36px 1fr auto;
-    align-items: center;
+    grid-template-columns: 24px 1fr;
+    column-gap: 5px;
+    row-gap: 3px;
+    padding: 7px 6px;
   }
 
-  .jobpilot-stat-card small {
-    grid-column: 2;
+  .jobpilot-stat-icon {
+    width: 23px;
+    height: 23px;
   }
 
-  .jobpilot-stat-card strong {
-    grid-column: 3;
-    grid-row: 1 / 3;
-  }
+  .jobpilot-stat-icon svg { width: 14px; height: 14px; }
+  .jobpilot-stat-card small { font-size: 7px; }
+  .jobpilot-stat-card strong { font-size: 16px; }
+  .jobpilot-stat-card em { font-size: 7px; }
 
-  .jobpilot-stat-card em {
-    grid-column: 2;
+  .jobpilot-next-heading { margin-top: 9px; }
+
+  .jobpilot-next-grid {
+    flex: 1 1 auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .jobpilot-next-card {
-    min-height: 0;
+    padding: 8px 7px;
   }
 
-  .jobpilot-next-card p {
-    min-height: 0;
+  .jobpilot-card-icon {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 7px;
   }
 
-  .jobpilot-resume-actions {
-    flex-direction: column-reverse;
+  .jobpilot-card-icon svg { width: 16px; height: 16px; }
+  .jobpilot-card-kicker { font-size: 6px; letter-spacing: .5px; }
+  .jobpilot-next-card h3 { margin: 5px 0 4px; font-size: 10px; }
+  .jobpilot-next-card p { font-size: 8px; line-height: 1.3; }
+  .jobpilot-card-status { padding-top: 6px; font-size: 6px; }
+
+  .jobpilot-session-note {
+    margin-top: 7px;
+    padding: 6px 7px;
+    font-size: 7px;
   }
 
-  .jobpilot-primary-button,
-  .jobpilot-secondary-button {
-    width: 100%;
-    min-height: 44px;
-  }
+  .jobpilot-session-note svg { width: 12px; height: 12px; }
+}
 
-  .jobpilot-dropzone {
-    min-height: 220px;
-  }
+/* Very short screens: reduce decoration rather than allowing page scrolling. */
+@media (max-width: 600px) and (max-height: 720px) {
+  .jobpilot-setup,
+  .jobpilot-page { padding-top: 5px; padding-bottom: 5px; }
 
-  .jobpilot-setup-footnote {
-    align-items: flex-start;
-    line-height: 1.5;
+  .jobpilot-setup-content { padding: 5px 0; }
+  .jobpilot-setup-description { display: none; }
+  .jobpilot-setup-assurance { margin-top: 6px; gap: 5px 7px; }
+  .jobpilot-dropzone { min-height: 118px; }
+  .jobpilot-welcome-banner { margin-top: 6px; }
+  .jobpilot-section-heading { margin-top: 7px; }
+  .jobpilot-next-heading { margin-top: 7px; }
+  .jobpilot-session-note { margin-top: 5px; }
+}
+
+/* Landscape phones and compact desktop windows */
+@media (max-height: 620px) and (min-width: 601px) {
+  .jobpilot-setup,
+  .jobpilot-page { padding-top: 5px; padding-bottom: 5px; }
+
+  .jobpilot-setup-content { padding: 5px 0; }
+  .jobpilot-setup-description { display: none; }
+  .jobpilot-dropzone { min-height: 115px; }
+  .jobpilot-welcome-banner { margin-top: 7px; }
+  .jobpilot-section-heading { margin-top: 8px; }
+  .jobpilot-next-card { padding: 8px; }
+  .jobpilot-card-icon { margin-bottom: 5px; }
+  .jobpilot-session-note { margin-top: 6px; padding: 6px 8px; }
+}
+
+/* Respect app-shell sizing; prevent children from creating document overflow. */
+@media (min-width: 601px) {
+  .jobpilot-setup,
+  .jobpilot-page {
+    padding-left: clamp(16px, 2.2vw, 30px);
+    padding-right: clamp(16px, 2.2vw, 30px);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobpilot-loader { animation: none; }
+  .jobpilot-dropzone { transition: none; }
 }
