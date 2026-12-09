@@ -595,3 +595,63 @@ def list_tailored_resumes(
         )
 
     return results
+def delete_tailored_resume(
+    db: Session,
+    user_id: str,
+    resume_id: str,
+):
+    try:
+        row = db.execute(
+            text("""
+                SELECT storage_path
+                FROM jobpilot.tailored_resumes
+                WHERE id = :resume_id
+                  AND user_id = :user_id
+                FOR UPDATE
+            """),
+            {
+                "resume_id": resume_id,
+                "user_id": user_id,
+            },
+        ).mappings().first()
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="Tailored resume not found.",
+            )
+
+        # Remove the private Storage object first.
+        _delete_object(row["storage_path"])
+
+        db.execute(
+            text("""
+                DELETE FROM jobpilot.tailored_resumes
+                WHERE id = :resume_id
+                  AND user_id = :user_id
+            """),
+            {
+                "resume_id": resume_id,
+                "user_id": user_id,
+            },
+        )
+
+        db.commit()
+
+        return {"deleted": True}
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.exception(
+            "Deleting tailored resume metadata failed"
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Could not delete tailored resume.",
+        ) from exc

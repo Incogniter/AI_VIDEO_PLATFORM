@@ -13,6 +13,7 @@ from app.api.MW.auth.service import require_permissions
 
 from app.api.MW.jobpilot.service import (
     delete_original_resume,
+    delete_tailored_resume,
     get_original_resume,
     list_tailored_resumes,
     put_original_resume,
@@ -126,3 +127,16 @@ async def upload_tailored_resume(
             job_id,
         )
     }
+@router.delete("/resumes/tailored/{resume_id}")
+def remove_tailored_resume(
+    resume_id: str,
+    user: dict = Depends(
+        require_permissions("jobpilot:access")
+    ),
+    db: Session = Depends(get_db),
+):
+    return delete_tailored_resume(
+        db,
+        str(user["id"]),
+        resume_id,
+    )
