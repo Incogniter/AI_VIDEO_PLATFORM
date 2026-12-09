@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-
+import type { FormEvent } from "react";
 import JobPilotPageHeader from "../../components/JobPilot/JobPilotPageHeader";
 
 import {
@@ -133,7 +133,7 @@ export default function CareerProfilePage() {
     updateField(key, parseList(value) as CareerProfileData[typeof key]);
   }
 
-  async function handleSave(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (saving || loading) return;
