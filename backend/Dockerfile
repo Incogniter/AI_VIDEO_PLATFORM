@@ -91,6 +91,6 @@ ENV PATH="/opt/backend-venv/bin:$PATH"
 
 RUN chmod +x /app/start.sh
 
-EXPOSE 8000
+EXPOSE 8080
 
 CMD ["/bin/bash", "/app/start.sh"]
