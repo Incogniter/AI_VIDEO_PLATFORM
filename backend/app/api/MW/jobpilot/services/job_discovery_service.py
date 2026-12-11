@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+import os
 import re
 
 from datetime import date, datetime, timedelta, timezone
@@ -30,6 +32,12 @@ MAX_REJECTED_DIAGNOSTICS = 100
 MAX_RAW_SAMPLES = 40
 MAX_ATS_BOARDS = 15
 MAX_ATS_JOBS_PER_BOARD = 300
+ATS_BOARD_FETCH_CONCURRENCY = 3
+
+# Optional JSON environment variable:
+# JOBPILOT_ATS_BOARDS='{"greenhouse":["company-a"],"lever":["company-b"],"ashby":["company-c"]}'
+ATS_BOARD_REGISTRY_ENV = "JOBPILOT_ATS_BOARDS"
+ATS_BOARD_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
 
 USER_AGENT = "Mozilla/5.0 (compatible; JobPilot/2.0)"
 
@@ -493,15 +501,9 @@ def safe_query_value(value: str) -> str:
 # QUERY GENERATION
 # =========================================================
 
-def build_search_queries(profile: dict) -> list[str]:
-    if not isinstance(profile, dict):
-        raise HTTPException(
-            status_code=409,
-            detail="Career Profile is incomplete.",
-        )
-
+def _profile_role_location_pairs(profile: dict) -> list[tuple[str, str]]:
     roles = profile_values(profile, "target_roles")
-    locations = profile_values(profile, "preferred_locations")
+    locations = profile_values(profile, "preferred_locations") or ["India"]
 
     if not roles:
         raise HTTPException(
@@ -509,75 +511,85 @@ def build_search_queries(profile: dict) -> list[str]:
             detail="Add target roles to your Career Profile before discovering jobs.",
         )
 
-    if not locations:
-        locations = ["India"]
-
-    # Round-robin role/location combinations.
-    combinations = [
-        (role, location)
+    # Keep the initial search budget distributed across roles and locations.
+    return [
+        (safe_query_value(role), safe_query_value(location))
         for role in roles
         for location in locations
     ]
 
-    queries = []
 
-    strategies = [
-        lambda r, l: f'"{r}" "{l}" job vacancy apply',
-        lambda r, l: f'"{r}" "{l}" "job description" hiring',
-        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
-        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
-        lambda r, l: f'site:jobs.ashbyhq.com "{r}" "{l}"',
-        lambda r, l: f'site:naukri.com/job-listings "{r}" "{l}"',
-        lambda r, l: f'site:linkedin.com/jobs/view "{r}" "{l}"',
-        lambda r, l: f'site:wellfound.com/jobs "{r}" "{l}"',
-        lambda r, l: f'site:instahyre.com "{r}" "{l}"',
-    ]
-
-    # Ensure all roles/locations get representation before
-    # spending the remaining budget on extra strategies.
-    for role, location in combinations:
-        queries.append(
-            f'"{safe_query_value(role)}" '
-            f'"{safe_query_value(location)}" jobs hiring'
+def build_search_queries(profile: dict) -> list[str]:
+    if not isinstance(profile, dict):
+        raise HTTPException(
+            status_code=409,
+            detail="Career Profile is incomplete.",
         )
 
-    for strategy in strategies[1:]:
-        for role, location in combinations:
-            queries.append(strategy(
-                safe_query_value(role),
-                safe_query_value(location),
-            ))
+    combinations = _profile_role_location_pairs(profile)
+
+    strategies = [
+        # ATS providers first: these URLs can also reveal board identifiers.
+        lambda r, l: f'site:jobs.ashbyhq.com "{r}" "{l}"',
+        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
+        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
+
+        # Other ATS and job portals.
+        lambda r, l: f'site:apply.workable.com "{r}" "{l}"',
+        lambda r, l: f'site:jobs.smartrecruiters.com "{r}" "{l}"',
+        lambda r, l: f'site:naukri.com "{r}" "{l}"',
+        lambda r, l: f'site:wellfound.com/jobs "{r}" "{l}"',
+        lambda r, l: f'site:instahyre.com "{r}" "{l}"',
+        lambda r, l: f'site:linkedin.com/jobs/view "{r}" "{l}"',
+
+        # General search is deliberately last.
+        lambda r, l: f'"{r}" "{l}" jobs hiring apply',
+        lambda r, l: f'"{r}" "{l}" "job description" hiring',
+    ]
+
+    # First cover the three core ATS providers across as many
+    # role/location combinations as the query budget permits.
+    core_ats_strategies = strategies[:3]
+    remaining_strategies = strategies[3:]
+    queries = []
+
+    for role, location in combinations:
+        for strategy in core_ats_strategies:
+            queries.append(strategy(role, location))
+            if len(queries) >= MAX_QUERIES:
+                return list(dict.fromkeys(queries))[:MAX_QUERIES]
+
+    # Use any remaining budget for other ATS platforms, portals and
+    # general search queries.
+    for role, location in combinations:
+        for strategy in remaining_strategies:
+            queries.append(strategy(role, location))
+            if len(queries) >= MAX_QUERIES:
+                return list(dict.fromkeys(queries))[:MAX_QUERIES]
 
     return list(dict.fromkeys(queries))[:MAX_QUERIES]
 
 
 def build_fallback_queries(profile: dict) -> list[str]:
-    roles = profile_values(profile, "target_roles")
-    locations = profile_values(profile, "preferred_locations") or ["India"]
+    if not isinstance(profile, dict):
+        return []
 
-    combinations = [
-        (role, location)
-        for role in roles
-        for location in locations
-    ]
+    combinations = _profile_role_location_pairs(profile)
 
     strategies = [
-        lambda r, l: f'"{r}" "{l}" backend engineer hiring apply',
-        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
-        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
         lambda r, l: f'site:jobs.ashbyhq.com "{r}" "{l}"',
-        lambda r, l: f'site:naukri.com/job-listings "{r}" "{l}"',
-        lambda r, l: f'site:linkedin.com/jobs/view "{r}" "{l}"',
+        lambda r, l: f'site:jobs.lever.co "{r}" "{l}"',
+        lambda r, l: f'site:boards.greenhouse.io "{r}" "{l}"',
+        lambda r, l: f'"{r}" "{l}" jobs hiring apply',
+        lambda r, l: f'site:naukri.com "{r}" "{l}"',
     ]
 
     queries = []
-
-    for strategy in strategies:
-        for role, location in combinations:
-            queries.append(strategy(
-                safe_query_value(role),
-                safe_query_value(location),
-            ))
+    for role, location in combinations:
+        for strategy in strategies:
+            queries.append(strategy(role, location))
+            if len(queries) >= MAX_FALLBACK_QUERIES:
+                return list(dict.fromkeys(queries))[:MAX_FALLBACK_QUERIES]
 
     return list(dict.fromkeys(queries))[:MAX_FALLBACK_QUERIES]
 
@@ -640,6 +652,7 @@ async def search_searxng(
                 "unresponsive_engines": unresponsive if isinstance(unresponsive, list) else [],
                 "error": None,
                 "search_mode": mode,
+                "requested_engine": engines,
             }
 
         except httpx.TimeoutException:
@@ -662,6 +675,7 @@ async def search_searxng(
             "unresponsive_engines": [],
             "error": error,
             "search_mode": mode,
+            "requested_engine": engines,
         }
 
 
@@ -676,19 +690,85 @@ def extract_ats_board(url: str) -> tuple[str, str] | None:
         parts = [part for part in parsed.path.split("/") if part]
 
         if host in ATS_HOSTS["greenhouse"]:
-            if len(parts) >= 2 and parts[0] in {"jobs", "boards"}:
-                return "greenhouse", parts[1]
+            # Standard Greenhouse job URLs use:
+            # /{board_token}/jobs/{job_id}
+            # Some integrations also expose /jobs/{board_token}.
+            if parts:
+                token = parts[1] if len(parts) >= 2 and parts[0] == "jobs" else parts[0]
+                if ATS_BOARD_TOKEN_PATTERN.fullmatch(token):
+                    return "greenhouse", token
 
         if host == "jobs.lever.co" and len(parts) >= 1:
-            return "lever", parts[0]
+            token = parts[0]
+            if ATS_BOARD_TOKEN_PATTERN.fullmatch(token):
+                return "lever", token
 
         if host == "jobs.ashbyhq.com" and len(parts) >= 1:
-            return "ashby", parts[0]
+            token = parts[0]
+            if ATS_BOARD_TOKEN_PATTERN.fullmatch(token):
+                return "ashby", token
 
     except (ValueError, TypeError):
         return None
 
     return None
+
+
+def load_configured_ats_boards() -> tuple[set[tuple[str, str]], list[str]]:
+    """
+    Read explicitly configured public ATS board identifiers.
+
+    The environment variable must be JSON mapping provider names to arrays
+    of board tokens. Example:
+      {"greenhouse":["company-a"],"lever":["company-b"],"ashby":["company-c"]}
+
+    This deliberately does not guess board names or crawl company sites.
+    """
+    raw = os.getenv(ATS_BOARD_REGISTRY_ENV, "").strip()
+    if not raw:
+        return set(), []
+
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        return set(), [f"{ATS_BOARD_REGISTRY_ENV} is not valid JSON: {exc}"]
+
+    if not isinstance(payload, dict):
+        return set(), [f"{ATS_BOARD_REGISTRY_ENV} must be a JSON object."]
+
+    boards: set[tuple[str, str]] = set()
+    errors: list[str] = []
+
+    supported = {"greenhouse", "lever", "ashby"}
+
+    for provider, tokens in payload.items():
+        provider = str(provider).strip().lower()
+
+        if provider not in supported:
+            errors.append(f"Unsupported ATS provider in registry: {provider}")
+            continue
+
+        if isinstance(tokens, str):
+            tokens = [tokens]
+
+        if not isinstance(tokens, list):
+            errors.append(f"Board list for {provider} must be an array.")
+            continue
+
+        for token in tokens:
+            if not isinstance(token, str):
+                continue
+
+            token = token.strip()
+            if not ATS_BOARD_TOKEN_PATTERN.fullmatch(token):
+                errors.append(
+                    f"Ignored invalid {provider} board token: {token[:80]}"
+                )
+                continue
+
+            boards.add((provider, token))
+
+    return boards, errors
 
 
 def job_matches_profile(
@@ -791,7 +871,10 @@ def normalize_ats_job(
         url = item.get("absolute_url")
         location_data = item.get("location") or {}
         location = location_data.get("name") if isinstance(location_data, dict) else None
-        posted = item.get("updated_at")
+        # Greenhouse updated_at is an update timestamp, not a reliable
+        # original publication date. Keep posted_at unknown unless a true
+        # publication field is supplied by the source.
+        posted = item.get("published_at") or item.get("first_published_at")
         description = item.get("content") or ""
 
     elif provider == "lever":
@@ -838,7 +921,7 @@ async def discover_ats_jobs(
     posted_after: date,
     posted_before: date,
 ) -> tuple[list[dict], dict]:
-    boards: set[tuple[str, str]] = set()
+    discovered_boards: set[tuple[str, str]] = set()
 
     for response in search_responses:
         for result in response.get("results", []):
@@ -846,26 +929,29 @@ async def discover_ats_jobs(
                 continue
 
             url = result.get("url")
-
             if isinstance(url, str):
                 board = extract_ats_board(url)
                 if board:
-                    boards.add(board)
+                    discovered_boards.add(board)
 
-    boards = set(list(boards)[:MAX_ATS_BOARDS])
+    configured_boards, registry_errors = load_configured_ats_boards()
+    boards = discovered_boards | configured_boards
+    boards = set(sorted(boards)[:MAX_ATS_BOARDS])
 
     diagnostics = {
-        "ats_boards_discovered": len(boards),
+        "ats_boards_discovered": len(discovered_boards),
+        "ats_boards_configured": len(configured_boards),
         "ats_boards_attempted": 0,
         "ats_boards_succeeded": 0,
         "ats_jobs_retrieved": 0,
         "ats_jobs_matching_profile": 0,
+        "ats_registry_errors": registry_errors,
     }
 
     if not boards:
         return [], diagnostics
 
-    semaphore = asyncio.Semaphore(3)
+    semaphore = asyncio.Semaphore(ATS_BOARD_FETCH_CONCURRENCY)
 
     async def fetch_one(provider: str, board: str):
         async with semaphore:
@@ -874,7 +960,7 @@ async def discover_ats_jobs(
 
     responses = await asyncio.gather(*[
         fetch_one(provider, board)
-        for provider, board in boards
+        for provider, board in sorted(boards)
     ])
 
     output = []
@@ -892,7 +978,6 @@ async def discover_ats_jobs(
                 continue
 
             job = normalize_ats_job(provider, item)
-
             if not job:
                 continue
 
@@ -905,8 +990,10 @@ async def discover_ats_jobs(
 
             diagnostics["ats_jobs_matching_profile"] += 1
 
+            # Jobs with unknown publication dates are retained but explicitly
+            # marked unverified. Known dates must fall inside the requested
+            # range.
             posted = parse_posted_date(job["posted_at"])
-
             if posted is not None and not (
                 posted_after <= posted <= posted_before
             ):
@@ -1087,6 +1174,7 @@ def process_search_responses(
                 "job_listing_urls": 0,
                 "accepted": 0,
                 "search_mode": mode,
+                "requested_engine": response.get("requested_engine"),
             })
             continue
 
@@ -1193,6 +1281,7 @@ def process_search_responses(
             "accepted": accepted,
             "number_of_results": response.get("number_of_results"),
             "search_mode": mode,
+            "requested_engine": response.get("requested_engine"),
             "responsive_engines": response.get("result_engines", []),
         })
 
@@ -1229,11 +1318,15 @@ def create_diagnostics() -> dict:
         "raw_result_samples": [],
         "fallback_searches_attempted": 0,
         "fallback_searches_succeeded": 0,
+        "fallback_engine_requests_attempted": 0,
+        "fallback_engine_requests_succeeded": 0,
         "fallback_requests_succeeded": 0,
         "fallback_requests_with_results": 0,
         "fallback_requests_with_valid_job_urls": 0,
         "fallback_requests_with_relevant_jobs": 0,
         "ats_boards_discovered": 0,
+        "ats_boards_configured": 0,
+        "ats_registry_errors": [],
         "ats_boards_attempted": 0,
         "ats_boards_succeeded": 0,
         "ats_jobs_retrieved": 0,
@@ -1351,19 +1444,32 @@ async def discover_jobs(
         fallback_used = not results_by_url
 
         if fallback_used and fallback_queries:
-            diagnostics["fallback_searches_attempted"] = len(
-                fallback_queries
+            fallback_engines = ("bing", "brave", "duckduckgo")
+
+            # Probe each configured engine independently. This makes it
+            # possible to identify engines that are returning no results
+            # instead of assuming that a successful aggregate request means
+            # every configured engine is healthy.
+            fallback_tasks = [
+                (query, engine)
+                for query in fallback_queries
+                for engine in fallback_engines
+            ]
+
+            diagnostics["fallback_searches_attempted"] = len(fallback_queries)
+            diagnostics["fallback_engine_requests_attempted"] = len(
+                fallback_tasks
             )
-            diagnostics["queries_attempted"] += len(fallback_queries)
+            diagnostics["queries_attempted"] += len(fallback_tasks)
 
             fallback = await asyncio.gather(*[
                 search_searxng(
                     client,
                     query,
                     semaphore,
-                    engines="bing",
+                    engines=engine,
                 )
-                for query in fallback_queries
+                for query, engine in fallback_tasks
             ])
 
             before = diagnostics["queries_succeeded"]
@@ -1377,9 +1483,9 @@ async def discover_jobs(
                 is_fallback=True,
             )
 
-            diagnostics["fallback_searches_succeeded"] = (
-                diagnostics["queries_succeeded"] - before
-            )
+            succeeded = diagnostics["queries_succeeded"] - before
+            diagnostics["fallback_searches_succeeded"] = succeeded
+            diagnostics["fallback_engine_requests_succeeded"] = succeeded
 
     finalize_diagnostics(diagnostics)
 
@@ -1428,7 +1534,8 @@ async def discover_jobs(
     if fallback_used:
         warnings.append(
             "Primary search produced no validated jobs. "
-            "A Bing fallback was attempted."
+            "Fallback requests were attempted independently across "
+            "the configured SearXNG engines."
         )
 
     if not jobs and diagnostics["raw_results_found"]:
