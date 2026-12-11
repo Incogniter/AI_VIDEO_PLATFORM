@@ -1,3 +1,4 @@
+```bash
 #!/bin/bash
 
 set -Eeuo pipefail
@@ -22,7 +23,6 @@ from pathlib import Path
 path = Path("/etc/searxng/settings.yml")
 
 content = path.read_text()
-
 content = content.replace(
     "replace-this-at-startup",
     os.environ["SEARXNG_SECRET"]
@@ -32,8 +32,10 @@ path.write_text(content)
 PY
 
 # ---------------------------------------------------------
-# Process IDs
+# Configuration
 # ---------------------------------------------------------
+
+PORT="${PORT:-10000}"
 
 SEARXNG_PID=""
 BACKEND_PID=""
@@ -65,6 +67,36 @@ trap 'exit 143' SIGTERM
 trap 'exit 130' SIGINT
 
 # ---------------------------------------------------------
+# Start FastAPI FIRST
+# ---------------------------------------------------------
+
+echo "Starting FastAPI..."
+
+/opt/backend-venv/bin/uvicorn \
+    app.main:app \
+    --host 0.0.0.0 \
+    --port "${PORT}" &
+
+BACKEND_PID=$!
+
+echo "FastAPI process started with PID ${BACKEND_PID}."
+echo "Expected public port: ${PORT}"
+
+# ---------------------------------------------------------
+# Verify FastAPI process
+# ---------------------------------------------------------
+
+sleep 2
+
+if ! kill -0 "${BACKEND_PID}" 2>/dev/null; then
+    echo "ERROR: FastAPI exited during startup."
+    wait "${BACKEND_PID}" || true
+    exit 1
+fi
+
+echo "FastAPI process is running."
+
+# ---------------------------------------------------------
 # Start SearXNG
 # ---------------------------------------------------------
 
@@ -85,7 +117,7 @@ SEARXNG_PID=$!
 
 echo "Waiting for SearXNG..."
 
-READY=0
+SEARXNG_READY=0
 
 for i in $(seq 1 60); do
 
@@ -93,14 +125,19 @@ for i in $(seq 1 60); do
         http://127.0.0.1:8080/ \
         >/dev/null 2>&1; then
 
-        READY=1
+        SEARXNG_READY=1
         break
 
     fi
 
     if ! kill -0 "${SEARXNG_PID}" 2>/dev/null; then
-        echo "ERROR: SearXNG exited during startup."
-        wait "${SEARXNG_PID}" || true
+        echo "WARNING: SearXNG exited during startup."
+        break
+    fi
+
+    if ! kill -0 "${BACKEND_PID}" 2>/dev/null; then
+        echo "ERROR: FastAPI exited unexpectedly."
+        wait "${BACKEND_PID}" || true
         exit 1
     fi
 
@@ -108,38 +145,12 @@ for i in $(seq 1 60); do
 
 done
 
-if [[ "${READY}" -ne 1 ]]; then
-    echo "ERROR: SearXNG failed to become ready."
-    exit 1
+if [[ "${SEARXNG_READY}" -eq 1 ]]; then
+    echo "SearXNG is ready on 127.0.0.1:8080."
+else
+    echo "WARNING: SearXNG did not become ready within 60 seconds."
+    echo "FastAPI will remain available."
 fi
-
-echo "SearXNG is ready."
-
-# ---------------------------------------------------------
-# Start FastAPI
-# ---------------------------------------------------------
-
-echo "Starting FastAPI..."
-
-PORT="${PORT:-8000}"
-
-/opt/backend-venv/bin/uvicorn \
-    app.main:app \
-    --host 0.0.0.0 \
-    --port "${PORT}" &
-
-BACKEND_PID=$!
-
-sleep 2
-
-if ! kill -0 "${BACKEND_PID}" 2>/dev/null; then
-    echo "ERROR: FastAPI exited during startup."
-    wait "${BACKEND_PID}" || true
-    exit 1
-fi
-
-echo "FastAPI is running on port ${PORT}."
-echo "SearXNG is running on port 8080."
 
 # ---------------------------------------------------------
 # Monitor both processes
@@ -147,11 +158,17 @@ echo "SearXNG is running on port 8080."
 
 echo "========================================"
 echo "JobPilot MW startup completed."
+echo "FastAPI: 0.0.0.0:${PORT}"
+echo "SearXNG: 127.0.0.1:8080"
 echo "========================================"
 
 set +e
 
-wait -n "${BACKEND_PID}" "${SEARXNG_PID}"
+if [[ "${SEARXNG_READY}" -eq 1 ]]; then
+    wait -n "${BACKEND_PID}" "${SEARXNG_PID}"
+else
+    wait "${BACKEND_PID}"
+fi
 
 EXIT_CODE=$?
 
@@ -160,3 +177,4 @@ set -e
 echo "ERROR: A MW process exited (code: ${EXIT_CODE})."
 
 exit 1
+```
