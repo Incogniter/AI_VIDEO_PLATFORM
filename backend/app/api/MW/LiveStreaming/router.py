@@ -1,4 +1,4 @@
-from typing import Literalr
+from typing import Literal
 from uuid import UUID
 
 from fastapi import (
@@ -32,7 +32,7 @@ class CreateLiveStreamBody(BaseModel):
         max_length=2000,
     )
 
-    visibility: Literalr["public", "unlisted"] = "public"
+    visibility: Literal["public", "unlisted"] = "public"
 
 
 # ---------------------------------------------------------
