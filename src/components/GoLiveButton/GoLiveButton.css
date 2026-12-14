@@ -1,0 +1,50 @@
+.go-live-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 22px;
+  background: #0000a0;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.go-live-button:hover {
+  background: #000078;
+  transform: translateY(-1px);
+}
+
+.go-live-button:active {
+  transform: scale(0.97);
+}
+/* Mobile floating Go Live button */
+.go-live-mobile {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .go-live-button:not(.go-live-mobile) {
+    display: none;
+  }
+
+  .go-live-mobile {
+    display: inline-flex;
+    position: fixed;
+    right: 18px;
+    bottom: calc(75px + env(safe-area-inset-bottom, 0px));
+    z-index: 1200;
+
+    height: 48px;
+    padding: 0 20px;
+    border-radius: 28px;
+
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  }
+}

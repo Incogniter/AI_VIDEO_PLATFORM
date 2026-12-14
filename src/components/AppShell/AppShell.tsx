@@ -32,7 +32,7 @@ import { useProfile } from "../../hooks/useProfile";
 import PageSkeleton from "../PageSkeleton/PageSkeleton";
 import UserAvatar from "../UserAvatar/UserAvatar";
 import "./AppShell.css";
-
+import GoLiveButton from "../../components/GoLiveButton/GoLiveButton";
 const links: {
   label: string;
   to?: string;
@@ -545,6 +545,8 @@ const { user, backendUser } = useAuth();
 
               <kbd>⌘ K</kbd>
             </form>
+
+            <GoLiveButton />
             {/* Notifications */}
             <Notifications />
 
@@ -607,6 +609,7 @@ const { user, backendUser } = useAuth();
           )}
         </nav>
       </div>
+      <GoLiveButton mobile />
     </div>
   );
 }
