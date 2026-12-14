@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literalr
 from uuid import UUID
 
 from fastapi import (
@@ -7,17 +7,13 @@ from fastapi import (
     Query,
     status,
 )
-
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
 from app.api.MW.auth.service import (
     get_current_user,
     get_optional_current_user,
 )
-
 from app.api.MW.LiveStreaming import service
-
 from app.db.session import get_db
 
 
@@ -36,7 +32,7 @@ class CreateLiveStreamBody(BaseModel):
         max_length=2000,
     )
 
-    visibility: Literal["public", "unlisted"] = "public"
+    visibility: Literalr["public", "unlisted"] = "public"
 
 
 # ---------------------------------------------------------

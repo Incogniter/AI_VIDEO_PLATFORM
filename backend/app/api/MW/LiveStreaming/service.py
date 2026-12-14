@@ -1,8 +1,10 @@
 import hashlib
+import hmac
 import logging
 import secrets
 
 from datetime import timedelta
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -19,30 +21,66 @@ logger = logging.getLogger(__name__)
 TOKEN_TTL_MINUTES = 20
 
 
-# ---------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------
+# =========================================================
+# CONFIGURATION
+# =========================================================
 
 def get_livekit_config():
 
     settings = get_settings()
 
-    url = settings.LIVEKIT_URL.strip().rstrip("/")
+    livekit_url = settings.LIVEKIT_URL.strip().rstrip("/")
     api_key = settings.LIVEKIT_API_KEY.strip()
     api_secret = settings.LIVEKIT_API_SECRET.strip()
 
-    if not url or not api_key or not api_secret:
+    if not livekit_url or not api_key or not api_secret:
         raise HTTPException(
             status_code=503,
             detail="Live streaming is not configured.",
         )
 
-    return url, api_key, api_secret
+    parsed = urlsplit(livekit_url)
+
+    if parsed.scheme not in ("ws", "wss", "http", "https"):
+        raise HTTPException(
+            status_code=503,
+            detail="Invalid LiveKit server URL.",
+        )
+
+    if not parsed.netloc:
+        raise HTTPException(
+            status_code=503,
+            detail="Invalid LiveKit server URL.",
+        )
+
+    return livekit_url, api_key, api_secret
 
 
-# ---------------------------------------------------------
-# Utilities
-# ---------------------------------------------------------
+def get_livekit_api_url(livekit_url: str) -> str:
+
+    parsed = urlsplit(livekit_url)
+
+    scheme = {
+        "wss": "https",
+        "ws": "http",
+        "https": "https",
+        "http": "http",
+    }[parsed.scheme]
+
+    return urlunsplit(
+        (
+            scheme,
+            parsed.netloc,
+            parsed.path.rstrip("/"),
+            "",
+            "",
+        )
+    )
+
+
+# =========================================================
+# UTILITIES
+# =========================================================
 
 def hash_share_token(token: str) -> str:
 
@@ -51,7 +89,10 @@ def hash_share_token(token: str) -> str:
     ).hexdigest()
 
 
-def get_display_name(user: dict) -> str:
+def get_display_name(user: dict | None) -> str:
+
+    if not user:
+        return "Viewer"
 
     metadata = user.get("user_metadata") or {}
 
@@ -79,9 +120,9 @@ def serialize_stream(row):
     }
 
 
-# ---------------------------------------------------------
-# LiveKit token generation
-# ---------------------------------------------------------
+# =========================================================
+# LIVEKIT TOKEN GENERATION
+# =========================================================
 
 def generate_livekit_token(
     room_name: str,
@@ -96,7 +137,9 @@ def generate_livekit_token(
         api.AccessToken(api_key, api_secret)
         .with_identity(identity)
         .with_name(display_name)
-        .with_ttl(timedelta(minutes=TOKEN_TTL_MINUTES))
+        .with_ttl(
+            timedelta(minutes=TOKEN_TTL_MINUTES)
+        )
         .with_grants(
             api.VideoGrants(
                 room_join=True,
@@ -111,9 +154,9 @@ def generate_livekit_token(
     return token.to_jwt()
 
 
-# ---------------------------------------------------------
-# Create stream
-# ---------------------------------------------------------
+# =========================================================
+# CREATE STREAM
+# =========================================================
 
 def create_stream(
     db: Session,
@@ -125,9 +168,19 @@ def create_stream(
 
     room_name = f"streamline-{stream_id.hex}"
 
+    title = payload["title"].strip()
+    description = payload.get("description", "").strip()
+    visibility = payload["visibility"]
+
+    if not title:
+        raise HTTPException(
+            status_code=422,
+            detail="Stream title cannot be empty.",
+        )
+
     share_token = (
         secrets.token_urlsafe(32)
-        if payload["visibility"] == "unlisted"
+        if visibility == "unlisted"
         else None
     )
 
@@ -160,13 +213,14 @@ def create_stream(
             {
                 "id": str(stream_id),
                 "host_user_id": str(user["id"]),
-                "title": payload["title"].strip(),
-                "description": payload["description"].strip(),
-                "visibility": payload["visibility"],
+                "title": title,
+                "description": description,
+                "visibility": visibility,
                 "room_name": room_name,
                 "share_token_hash": (
                     hash_share_token(share_token)
-                    if share_token else None
+                    if share_token
+                    else None
                 ),
             },
         ).mappings().one()
@@ -177,7 +231,9 @@ def create_stream(
 
         db.rollback()
 
-        logger.exception("Live stream creation failed")
+        logger.exception(
+            "Live stream creation failed"
+        )
 
         raise HTTPException(
             status_code=503,
@@ -187,15 +243,14 @@ def create_stream(
     result = serialize_stream(row)
 
     if share_token:
-        # Returned once only. Never store the raw token.
         result["share_token"] = share_token
 
     return result
 
 
-# ---------------------------------------------------------
-# Public live streams
-# ---------------------------------------------------------
+# =========================================================
+# PUBLIC LIVE STREAMS
+# =========================================================
 
 def list_public_streams(
     db: Session,
@@ -240,7 +295,10 @@ def list_public_streams(
         ).scalar_one()
 
         return {
-            "items": [serialize_stream(row) for row in rows],
+            "items": [
+                serialize_stream(row)
+                for row in rows
+            ],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -248,7 +306,9 @@ def list_public_streams(
 
     except SQLAlchemyError as exc:
 
-        logger.exception("Failed to retrieve public streams")
+        logger.exception(
+            "Failed to retrieve public streams"
+        )
 
         raise HTTPException(
             status_code=503,
@@ -256,9 +316,9 @@ def list_public_streams(
         ) from exc
 
 
-# ---------------------------------------------------------
-# User's streams
-# ---------------------------------------------------------
+# =========================================================
+# USER'S STREAMS
+# =========================================================
 
 def list_my_streams(
     db: Session,
@@ -300,11 +360,16 @@ def list_my_streams(
                 FROM private.live_streams
                 WHERE host_user_id = :user_id
             """),
-            {"user_id": str(user["id"])},
+            {
+                "user_id": str(user["id"]),
+            },
         ).scalar_one()
 
         return {
-            "items": [serialize_stream(row) for row in rows],
+            "items": [
+                serialize_stream(row)
+                for row in rows
+            ],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -312,7 +377,9 @@ def list_my_streams(
 
     except SQLAlchemyError as exc:
 
-        logger.exception("Failed to retrieve user's streams")
+        logger.exception(
+            "Failed to retrieve user's streams"
+        )
 
         raise HTTPException(
             status_code=503,
@@ -320,11 +387,14 @@ def list_my_streams(
         ) from exc
 
 
-# ---------------------------------------------------------
-# Get stream
-# ---------------------------------------------------------
+# =========================================================
+# GET STREAM ROW
+# =========================================================
 
-def get_stream_row(db: Session, stream_id: UUID):
+def get_stream_row(
+    db: Session,
+    stream_id: UUID,
+):
 
     try:
 
@@ -334,12 +404,16 @@ def get_stream_row(db: Session, stream_id: UUID):
                 FROM private.live_streams
                 WHERE id = :stream_id
             """),
-            {"stream_id": str(stream_id)},
+            {
+                "stream_id": str(stream_id),
+            },
         ).mappings().first()
 
     except SQLAlchemyError as exc:
 
-        logger.exception("Failed to retrieve stream")
+        logger.exception(
+            "Failed to retrieve stream"
+        )
 
         raise HTTPException(
             status_code=503,
@@ -347,16 +421,26 @@ def get_stream_row(db: Session, stream_id: UUID):
         ) from exc
 
 
+# =========================================================
+# GET STREAM DETAILS
+# =========================================================
+
 def get_stream(
     db: Session,
     stream_id: UUID,
     user: dict | None,
 ):
 
-    row = get_stream_row(db, stream_id)
+    row = get_stream_row(
+        db,
+        stream_id,
+    )
 
     if not row:
-        raise HTTPException(status_code=404, detail="Stream not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Stream not found.",
+        )
 
     is_host = (
         user is not None
@@ -369,14 +453,18 @@ def get_stream(
             row["visibility"] == "public"
             and row["status"] == "live"
         ):
-            raise HTTPException(status_code=404, detail="Stream not found.")
+
+            raise HTTPException(
+                status_code=404,
+                detail="Stream not found.",
+            )
 
     return serialize_stream(row)
 
 
-# ---------------------------------------------------------
-# Resolve unlisted stream
-# ---------------------------------------------------------
+# =========================================================
+# RESOLVE UNLISTED STREAM
+# =========================================================
 
 def get_unlisted_stream(
     db: Session,
@@ -409,13 +497,22 @@ def get_unlisted_stream(
         ).mappings().first()
 
         if not row:
-            raise HTTPException(status_code=404, detail="Stream not found.")
+
+            raise HTTPException(
+                status_code=404,
+                detail="Stream not found.",
+            )
 
         return serialize_stream(row)
 
+    except HTTPException:
+        raise
+
     except SQLAlchemyError as exc:
 
-        logger.exception("Failed to resolve unlisted stream")
+        logger.exception(
+            "Failed to resolve unlisted stream"
+        )
 
         raise HTTPException(
             status_code=503,
@@ -423,9 +520,9 @@ def get_unlisted_stream(
         ) from exc
 
 
-# ---------------------------------------------------------
-# Start stream
-# ---------------------------------------------------------
+# =========================================================
+# START STREAM
+# =========================================================
 
 def start_stream(
     db: Session,
@@ -444,7 +541,9 @@ def start_stream(
                 WHERE id = :stream_id
                 FOR UPDATE
             """),
-            {"stream_id": str(stream_id)},
+            {
+                "stream_id": str(stream_id),
+            },
         ).mappings().first()
 
         if not row or str(row["host_user_id"]) != str(user["id"]):
@@ -461,6 +560,14 @@ def start_stream(
                 detail="This stream has already ended.",
             )
 
+        # Generate the token before changing the DB state.
+        token = generate_livekit_token(
+            room_name=row["room_name"],
+            identity=str(user["id"]),
+            display_name=get_display_name(user),
+            can_publish=True,
+        )
+
         if row["status"] == "created":
 
             db.execute(
@@ -472,7 +579,9 @@ def start_stream(
                         updated_at = NOW()
                     WHERE id = :stream_id
                 """),
-                {"stream_id": str(stream_id)},
+                {
+                    "stream_id": str(stream_id),
+                },
             )
 
         db.commit()
@@ -486,19 +595,14 @@ def start_stream(
 
         db.rollback()
 
-        logger.exception("Failed to start stream")
+        logger.exception(
+            "Failed to start stream"
+        )
 
         raise HTTPException(
             status_code=503,
             detail="Could not start stream.",
         ) from exc
-
-    token = generate_livekit_token(
-        room_name=row["room_name"],
-        identity=str(user["id"]),
-        display_name=get_display_name(user),
-        can_publish=True,
-    )
 
     return {
         "stream_id": stream_id,
@@ -511,9 +615,9 @@ def start_stream(
     }
 
 
-# ---------------------------------------------------------
-# Viewer token
-# ---------------------------------------------------------
+# =========================================================
+# VIEWER / HOST TOKEN
+# =========================================================
 
 def get_viewer_token(
     db: Session,
@@ -522,7 +626,10 @@ def get_viewer_token(
     share_token: str | None,
 ):
 
-    row = get_stream_row(db, stream_id)
+    row = get_stream_row(
+        db,
+        stream_id,
+    )
 
     if not row or row["status"] != "live":
 
@@ -541,15 +648,28 @@ def get_viewer_token(
         if row["visibility"] == "public":
             pass
 
-        elif (
-            row["visibility"] == "unlisted"
-            and share_token
-            and secrets.compare_digest(
-                row["share_token_hash"],
-                hash_share_token(share_token),
+        elif row["visibility"] == "unlisted":
+
+            expected_hash = row["share_token_hash"]
+
+            supplied_hash = (
+                hash_share_token(share_token)
+                if share_token
+                else ""
             )
-        ):
-            pass
+
+            if not (
+                expected_hash
+                and hmac.compare_digest(
+                    expected_hash,
+                    supplied_hash,
+                )
+            ):
+
+                raise HTTPException(
+                    status_code=404,
+                    detail="Live stream not found.",
+                )
 
         else:
 
@@ -583,9 +703,9 @@ def get_viewer_token(
     }
 
 
-# ---------------------------------------------------------
-# End stream
-# ---------------------------------------------------------
+# =========================================================
+# END STREAM
+# =========================================================
 
 async def end_stream(
     db: Session,
@@ -602,7 +722,9 @@ async def end_stream(
                 WHERE id = :stream_id
                 FOR UPDATE
             """),
-            {"stream_id": str(stream_id)},
+            {
+                "stream_id": str(stream_id),
+            },
         ).mappings().first()
 
         if not row or str(row["host_user_id"]) != str(user["id"]):
@@ -623,7 +745,9 @@ async def end_stream(
                         updated_at = NOW()
                     WHERE id = :stream_id
                 """),
-                {"stream_id": str(stream_id)},
+                {
+                    "stream_id": str(stream_id),
+                },
             )
 
         db.commit()
@@ -637,26 +761,23 @@ async def end_stream(
 
         db.rollback()
 
-        logger.exception("Failed to end stream")
+        logger.exception(
+            "Failed to end stream"
+        )
 
         raise HTTPException(
             status_code=503,
             detail="Could not end stream.",
         ) from exc
 
-    # Disconnect all room participants immediately.
+    # End the LiveKit room and disconnect its participants.
     try:
 
-        _, api_key, api_secret = get_livekit_config()
+        livekit_url, api_key, api_secret = get_livekit_config()
 
-        livekit_url, _, _ = get_livekit_config()
-
-        if livekit_url.startswith("wss://"):
-            api_url = "https://" + livekit_url[6:]
-        elif livekit_url.startswith("ws://"):
-            api_url = "http://" + livekit_url[5:]
-        else:
-            api_url = livekit_url
+        api_url = get_livekit_api_url(
+            livekit_url
+        )
 
         client = api.LiveKitAPI(
             api_url,
@@ -668,7 +789,7 @@ async def end_stream(
 
             await client.room.delete_room(
                 api.DeleteRoomRequest(
-                    room=row["room_name"]
+                    room=row["room_name"],
                 )
             )
 
@@ -679,7 +800,7 @@ async def end_stream(
     except Exception:
 
         logger.exception(
-            "Failed to delete LiveKit room: %s",
+            "LiveKit room cleanup failed for stream %s",
             stream_id,
         )
 

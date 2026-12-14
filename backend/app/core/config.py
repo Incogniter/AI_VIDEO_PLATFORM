@@ -22,6 +22,9 @@ class Settings:
         os.getenv("SUPABASE_ANON_KEY", ""),
     )
     SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    LIVEKIT_URL = os.getenv("LIVEKIT_URL", "").strip().rstrip("/")
+    LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "").strip()
+    LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET", "").strip()
     DATABASE_URL = URL.create(
         drivername="postgresql+psycopg2",
         username=DB_USER,
