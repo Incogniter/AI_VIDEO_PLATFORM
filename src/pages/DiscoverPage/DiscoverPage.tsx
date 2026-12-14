@@ -80,7 +80,6 @@ export default function DiscoverPage() {
   return (
     <div className="discover-page">
       <div className="welcome-row">
-        <LiveStreamsSection variant="explore" />
         <div>
           <p className="eyebrow">{formatToday()}</p>
           <h1>
@@ -88,7 +87,7 @@ export default function DiscoverPage() {
           </h1>
         </div>
       </div>
-
+      <LiveStreamsSection variant="explore" />
       {((user && featuredQuery.isError) || publicVideosQuery.isError) && (
         <div className="api-notice" role="alert">
           {loadingError instanceof ApiError
