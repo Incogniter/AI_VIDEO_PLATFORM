@@ -596,7 +596,7 @@ const { user, backendUser } = useAuth();
                 onClick={requestUpload}
               >
                 <Icon size={20} />
-                <span>{label}</span>a
+                <span>{label}</span>
               </button>
             ) : (
               <NavLink

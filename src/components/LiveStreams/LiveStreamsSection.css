@@ -1,358 +1,452 @@
-.live-streams-section {
-  margin: 0 0 30px;
+/* =========================================================
+   BASE LAYOUT
+========================================================= */
+
+.live-studio-page,
+.live-watch-page {
   width: 100%;
+  min-height: 100%;
+  padding: 24px;
+  box-sizing: border-box;
 }
 
-.live-streams-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 16px;
+.live-back-button {
+  margin-bottom: 28px !important;
 }
 
-.live-streams-heading .eyebrow {
-  margin: 0 0 8px;
+/* =========================================================
+   STUDIO CREATION FORM
+========================================================= */
+
+.live-studio-intro {
+  margin-bottom: 32px;
 }
 
-.live-streams-heading h2 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0;
-  font: 700 20px Manrope, sans-serif;
-  letter-spacing: -0.55px;
-}
-
-.live-heading-indicator {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #ef4444;
-  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.12);
-  animation: live-pulse 1.6s infinite;
-}
-
-.live-streams-subtitle {
-  margin: 7px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.live-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  border-radius: 20px;
-  color: #ef6464;
-  font-size: 10px;
+.live-studio-intro h4 {
+  margin-top: 16px;
+  margin-bottom: 8px;
   font-weight: 700;
 }
 
-.live-streams-grid {
+.live-studio-icon {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: rgba(255, 0, 60, 0.1);
+  color: #ff1744;
+}
+
+.live-create-layout {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 17px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
+  gap: 28px;
+  max-width: 1100px;
 }
 
-.live-stream-card {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border, #292d2f);
-  border-radius: 12px;
-  background: var(--surface, #121416);
-  color: inherit;
-  text-decoration: none;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease;
+.live-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 26px;
+  border-radius: 18px;
+  background: #10131c;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
 }
 
-.live-stream-card:hover {
-  transform: translateY(-3px);
-  border-color: #ef6464;
+.live-create-info {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.live-stream-thumbnail {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  background: #191c20;
-}
-
-.live-stream-thumbnail > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.live-stream-placeholder {
+.live-preview-placeholder {
+  min-height: 250px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  width: 100%;
-  height: 100%;
-  color: #9299a6;
-  background:
-    radial-gradient(circle at center, #292d43 0%, transparent 60%),
-    linear-gradient(135deg, #171923, #101116);
+  padding: 24px;
+  text-align: center;
+  border-radius: 18px;
+  background: #10131c;
+  color: white;
 }
 
-.live-stream-placeholder span {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 2px;
+.live-create-info ul {
+  padding-left: 20px;
+  color: var(--text-secondary, #777);
+  line-height: 2;
 }
 
-.live-stream-badge {
-  position: absolute;
-  top: 11px;
-  left: 11px;
+/* =========================================================
+   STUDIO HEADER
+========================================================= */
+
+.live-studio-header,
+.live-studio-actions,
+.live-watch-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.live-studio-header {
+  margin-bottom: 22px;
+}
+
+.live-studio-header h5 {
+  margin-top: 8px;
+}
+
+/* =========================================================
+   LIVE INDICATORS
+========================================================= */
+
+.live-status-indicator,
+.live-watch-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 9px;
-  border-radius: 5px;
-  background: #e53935;
-  color: #fff;
-  font-size: 9px;
+  gap: 8px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.08em;
+  color: #ff1744;
 }
 
-.live-stream-badge > span {
-  width: 6px;
-  height: 6px;
+.live-status-indicator span,
+.live-watch-status span {
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #fff;
-  animation: live-pulse 1.4s infinite;
+  background: #ff1744;
+  box-shadow: 0 0 10px rgba(255, 23, 68, 0.5);
 }
 
-.live-stream-watch-label {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
+/* =========================================================
+   LIVE STUDIO PLAYER
+========================================================= */
+
+.live-room-container {
+  width: 100%;
+  height: min(72vh, 760px);
+  min-height: 420px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #090b10;
+}
+
+.live-room-container > div,
+.live-watch-player > div {
+  width: 100%;
+  height: 100%;
+}
+
+/* =========================================================
+   SHARE PANEL
+========================================================= */
+
+.live-share-panel {
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 14px;
+}
+
+.live-share-url {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.72);
-  color: white;
-  font-size: 9px;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-secondary, #f5f5f5);
 }
 
-.live-stream-card-info {
+.live-share-url span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+/* =========================================================
+   WATCH PAGE
+========================================================= */
+
+.live-watch-header {
+  margin-bottom: 20px;
+}
+
+.live-watch-content {
+  max-width: 1200px;
+  margin: auto;
+}
+
+.live-watch-player {
+  width: 100%;
+  height: min(72vh, 760px);
+  min-height: 420px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #090b10;
+}
+
+.live-watch-details {
   display: flex;
-  gap: 11px;
-  padding: 13px;
+  justify-content: space-between;
+  margin-top: 22px;
+  padding: 18px 0;
 }
 
-.live-stream-avatar {
-  flex: none;
-  width: 35px;
-  height: 35px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #252a42;
-  color: #b7c0ff;
+.live-watch-details h5 {
+  margin: 12px 0;
 }
 
-.live-stream-card-copy {
-  min-width: 0;
-  flex: 1;
+/* =========================================================
+   LOADING / ERROR
+========================================================= */
+
+.live-loading,
+.live-error-page {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
 }
 
-.live-stream-card-copy h3 {
-  margin: 0 0 5px;
-  overflow: hidden;
-  color: var(--text, #fff);
-  font-size: 12px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.live-error-page {
+  max-width: 500px;
+  margin: auto;
 }
 
-.live-stream-card-copy p {
-  margin: 0 0 6px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.live-error-page .MuiAlert-root {
+  width: 100%;
 }
 
-.live-stream-card-copy small {
-  color: #ef6464;
-  font-size: 9px;
-  font-weight: 600;
-}
+/* =========================================================
+   TABLET
+========================================================= */
 
-.live-stream-skeleton {
-  pointer-events: none;
-}
-
-.live-stream-skeleton .live-stream-thumbnail {
-  background: #202329;
-  animation: live-skeleton 1.4s infinite;
-}
-
-.live-skeleton-line {
-  width: 75%;
-  height: 11px;
-  margin: 5px 0 10px;
-  border-radius: 5px;
-  background: #292d32;
-}
-
-.live-skeleton-line.short {
-  width: 45%;
-}
-
-.live-streams-error {
-  padding: 15px;
-  border: 1px solid #663535;
-  border-radius: 8px;
-  color: #ef8888;
-  font-size: 12px;
-}
-
-@keyframes live-pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
+@media (max-width: 900px) {
+  .live-create-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@keyframes live-skeleton {
-  0%, 100% {
-    opacity: 0.6;
-  }
-  50% {
-    opacity: 1;
-  }
-}
+/* =========================================================
+   MOBILE
+========================================================= */
 
-@media (max-width: 1000px) {
-  .live-streams-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-
-@media (max-width: 600px) {
-  .live-streams-section {
+@media (max-width: 768px) {
+  .live-studio-page,
+  .live-watch-page {
     width: 100%;
     min-width: 0;
-    margin: 0 0 24px;
+    padding: 10px 12px 20px;
+    box-sizing: border-box;
   }
 
-  .live-streams-heading {
-    align-items: center;
-    gap: 10px;
+  /* Watch header */
+
+  .live-watch-header {
     margin-bottom: 12px;
+    min-height: 40px;
   }
 
-  .live-streams-heading h2 {
-    font-size: 18px;
+  .live-watch-header button {
+    font-size: 13px;
   }
 
-  .live-streams-subtitle {
-    font-size: 10px;
-    line-height: 1.4;
-  }
-
-  .live-count {
-    flex-shrink: 0;
-    padding: 6px 8px;
-    font-size: 9px;
-  }
-
-  .live-streams-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 11px;
-  }
-
-  .live-stream-card {
-    display: grid;
-    grid-template-columns: 38% minmax(0, 1fr);
-    align-items: stretch;
+  .live-watch-content {
+    width: 100%;
     min-width: 0;
-    border-radius: 11px;
   }
 
-  .live-stream-thumbnail {
+  /* Larger live video */
+
+  .live-watch-player,
+  .live-room-container {
+    width: 100%;
+    height: 68dvh;
+    min-height: 380px;
+    max-height: 680px;
+    aspect-ratio: auto;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #000;
+  }
+
+  .live-watch-player > div,
+  .live-room-container > div {
     width: 100%;
     height: 100%;
-    min-height: 112px;
-    aspect-ratio: auto;
-  }
-
-  .live-stream-placeholder svg {
-    width: 30px;
-    height: 30px;
-  }
-
-  .live-stream-placeholder span {
-    font-size: 7px;
-    letter-spacing: 1px;
-  }
-
-  .live-stream-badge {
-    top: 7px;
-    left: 7px;
-    padding: 5px 7px;
-    font-size: 8px;
-  }
-
-  .live-stream-watch-label {
-    display: none;
-  }
-
-  .live-stream-card-info {
     min-width: 0;
-    padding: 11px 9px;
-    gap: 8px;
+  }
+
+  /* LiveKit video layout */
+
+  .live-watch-player .lk-video-conference,
+  .live-room-container .lk-video-conference {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .live-watch-player .lk-grid-layout,
+  .live-room-container .lk-grid-layout {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .live-watch-player .lk-participant-tile,
+  .live-room-container .lk-participant-tile {
+    min-width: 0;
+    min-height: 0;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .live-watch-player video,
+  .live-room-container video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  /* Keep LiveKit controls accessible */
+
+  .live-watch-player .lk-control-bar,
+  .live-room-container .lk-control-bar {
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .live-watch-player .lk-button,
+  .live-room-container .lk-button {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  /* Watch details */
+
+  .live-watch-details {
+    margin-top: 14px;
+    padding: 12px 2px;
+  }
+
+  .live-watch-details h5 {
+    font-size: 18px;
+    line-height: 1.35;
+  }
+
+  /* Studio header */
+
+  .live-studio-header {
     align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
   }
 
-  .live-stream-avatar {
-    width: 29px;
-    height: 29px;
+  .live-studio-header h5 {
+    font-size: 20px;
   }
 
-  .live-stream-card-copy {
+  .live-studio-actions {
+    width: 100%;
+    gap: 10px;
+  }
+
+  .live-studio-actions button {
+    flex: 1;
+    min-height: 42px;
+    font-size: 12px;
+  }
+
+  /* Studio form */
+
+  .live-studio-intro {
+    margin-bottom: 22px;
+  }
+
+  .live-studio-intro h4 {
+    font-size: 24px;
+  }
+
+  .live-create-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .live-create-form {
+    padding: 16px;
+    gap: 16px;
+    border-radius: 14px;
+  }
+
+  .live-preview-placeholder {
+    min-height: 180px;
+    padding: 18px;
+  }
+
+  /* Share panel */
+
+  .live-share-panel {
+    margin-top: 14px;
+    padding: 12px;
+  }
+
+  .live-share-url {
     min-width: 0;
+    gap: 6px;
+    padding: 8px;
   }
 
-  .live-stream-card-copy h3 {
+  .live-share-url span {
+    min-width: 0;
     font-size: 11px;
-    line-height: 1.4;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
 
-  .live-stream-card-copy p {
-    font-size: 9px;
-    line-height: 1.4;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+  .live-share-url button {
+    flex-shrink: 0;
+  }
+}
+
+/* =========================================================
+   SMALL PHONES
+========================================================= */
+
+@media (max-width: 420px) {
+  .live-studio-page,
+  .live-watch-page {
+    padding-left: 10px;
+    padding-right: 10px;
   }
 
-  .live-stream-card-copy small {
-    font-size: 9px;
+  .live-watch-player,
+  .live-room-container {
+    height: 70dvh;
+    min-height: 360px;
+  }
+
+  .live-studio-actions button {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  .live-watch-details h5 {
+    font-size: 17px;
   }
 }
