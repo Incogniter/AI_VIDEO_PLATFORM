@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   Search,
@@ -12,6 +12,9 @@ import {
   Plus,
   CalendarDays,
   Globe,
+  Filter,
+  X,
+  ArrowUpDown,
 } from "lucide-react";
 
 import JobPilotPageHeader from "../../components/JobPilot/JobPilotPageHeader";
@@ -53,6 +56,18 @@ type PersistedDiscoveryState = {
   analyzedJob: ExtractedJob | null;
 };
 
+type WorkMode = "remote" | "hybrid" | "onsite" | "unspecified";
+
+type DiscoveryFilters = {
+  keyword: string;
+  location: string;
+  source: string;
+  dateStatus: "all" | "verified" | "unverified";
+  workMode: "all" | WorkMode;
+  importStatus: "all" | "imported" | "not-imported";
+  sort: "newest" | "oldest" | "title";
+};
+
 const STORAGE_KEY = "jobpilot-discovery-state";
 
 // =====================================================
@@ -76,6 +91,14 @@ function getDefaultStartDate(): string {
 
 function getDefaultEndDate(): string {
   return getLocalDate(new Date());
+}
+
+function parseDate(value: string | null | undefined): number | null {
+  if (!value) return null;
+
+  const timestamp = new Date(value).getTime();
+
+  return Number.isNaN(timestamp) ? null : timestamp;
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -116,9 +139,7 @@ function readPersistedDiscoveryState(): PersistedDiscoveryState {
   try {
     const stored = window.sessionStorage.getItem(STORAGE_KEY);
 
-    if (!stored) {
-      return defaults;
-    }
+    if (!stored) return defaults;
 
     const parsed = JSON.parse(stored) as Partial<PersistedDiscoveryState>;
 
@@ -165,8 +186,7 @@ function persistDiscoveryState(state: PersistedDiscoveryState): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // Storage may be unavailable or full.
-    // The page should continue working without persistence.
+    // Session storage may be unavailable or full.
   }
 }
 
@@ -207,6 +227,91 @@ function getErrorMessage(error: unknown): string {
   }
 
   return "Something went wrong. Please try again.";
+}
+
+function normalizeText(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+// =====================================================
+// WORK MODE DETECTION
+// Best-effort inference from unstructured text.
+// =====================================================
+
+function detectWorkMode(job: PublicDiscoveredJob): WorkMode {
+  const text = normalizeText(`${job.title} ${job.description}`);
+
+  const remotePatterns = [
+    /\bremote\b/,
+    /\bfully remote\b/,
+    /\b100%\s*remote\b/,
+    /\bwork from home\b/,
+    /\bwfh\b/,
+    /\bdistributed team\b/,
+    /\bremote-first\b/,
+    /\bwork from anywhere\b/,
+  ];
+
+  const hybridPatterns = [
+    /\bhybrid\b/,
+    /\bpartially remote\b/,
+    /\bremote and onsite\b/,
+    /\bremote\/office\b/,
+    /\bwork from office .* days\b/,
+    /\b\d+ days? in office\b/,
+  ];
+
+  const onsitePatterns = [
+    /\bon-site\b/,
+    /\bonsite\b/,
+    /\bin-office\b/,
+    /\bin office\b/,
+    /\bwork from office\b/,
+    /\boffice-based\b/,
+  ];
+
+  if (hybridPatterns.some((pattern) => pattern.test(text))) {
+    return "hybrid";
+  }
+
+  if (remotePatterns.some((pattern) => pattern.test(text))) {
+    return "remote";
+  }
+
+  if (onsitePatterns.some((pattern) => pattern.test(text))) {
+    return "onsite";
+  }
+
+  return "unspecified";
+}
+
+function getWorkModeLabel(mode: WorkMode): string {
+  switch (mode) {
+    case "remote":
+      return "Remote";
+    case "hybrid":
+      return "Hybrid";
+    case "onsite":
+      return "On-site";
+    default:
+      return "Not specified";
+  }
+}
+
+// =====================================================
+// FILTER HELPERS
+// =====================================================
+
+function getDefaultFilters(): DiscoveryFilters {
+  return {
+    keyword: "",
+    location: "all",
+    source: "all",
+    dateStatus: "all",
+    workMode: "all",
+    importStatus: "all",
+    sort: "newest",
+  };
 }
 
 // =====================================================
@@ -256,6 +361,26 @@ export default function DiscoverJobsPage({ openJob }: Props) {
   const [importedUrls, setImportedUrls] = useState<string[]>(
     initialState.importedUrls,
   );
+
+  // =====================================================
+  // FRONTEND FILTER STATE
+  // =====================================================
+
+  const [filters, setFilters] = useState<DiscoveryFilters>(getDefaultFilters);
+
+  const updateFilter = <K extends keyof DiscoveryFilters>(
+    key: K,
+    value: DiscoveryFilters[K],
+  ) => {
+    setFilters((current) => ({
+      ...current,
+      [key]: value,
+    }));
+  };
+
+  const clearFilters = () => {
+    setFilters(getDefaultFilters());
+  };
 
   // =====================================================
   // INVENTORY STATE
@@ -322,54 +447,58 @@ export default function DiscoverJobsPage({ openJob }: Props) {
   // PUBLIC JOB DISCOVERY
   // =====================================================
 
-const handleDiscoverJobs = async (forceRefresh = false) => {
-  setError("");
-  setMessage("");
+  const handleDiscoverJobs = async (forceRefresh = false) => {
+    setError("");
+    setMessage("");
 
-  if (!postedAfter || !postedBefore) {
-    setError("Select both start and end dates.");
-    return;
-  }
-
-  if (postedAfter > postedBefore) {
-    setError("Start date cannot be after end date.");
-    return;
-  }
-
-  if (postedBefore > getLocalDate(new Date())) {
-    setError("End date cannot be in the future.");
-    return;
-  }
-
-  setDiscovering(true);
-
-  try {
-    const result = await discoverPublicJobs(
-      postedAfter,
-      postedBefore,
-      forceRefresh,
-    );
-    setDiscovery(result);
-
-    if (result.total > 0) {
-      setMessage(
-        result.cached
-          ? `Loaded ${result.total} saved results from your previous search.`
-          : `Fresh search completed. Found ${result.total} matching jobs.`,
-      );
-    } else {
-      setMessage(
-        result.cached
-          ? "Loaded cached results. No matching jobs were found."
-          : "Fresh search completed. No matching jobs were found.",
-      );
+    if (!postedAfter || !postedBefore) {
+      setError("Select both start and end dates.");
+      return;
     }
-  } catch (err) {
-    setError(getErrorMessage(err));
-  } finally {
-    setDiscovering(false);
-  }
-};
+
+    if (postedAfter > postedBefore) {
+      setError("Start date cannot be after end date.");
+      return;
+    }
+
+    if (postedBefore > getLocalDate(new Date())) {
+      setError("End date cannot be in the future.");
+      return;
+    }
+
+    setDiscovering(true);
+
+    try {
+      const result = await discoverPublicJobs(
+        postedAfter,
+        postedBefore,
+        forceRefresh,
+      );
+
+      setDiscovery(result);
+
+      // New discovery results should start with clean filters.
+      clearFilters();
+
+      if (result.total > 0) {
+        setMessage(
+          result.cached
+            ? `Loaded ${result.total} saved results from your previous search.`
+            : `Fresh search completed. Found ${result.total} matching jobs.`,
+        );
+      } else {
+        setMessage(
+          result.cached
+            ? "Loaded cached results. No matching jobs were found."
+            : "Fresh search completed. No matching jobs were found.",
+        );
+      }
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   // =====================================================
   // IMPORT PUBLIC JOB
@@ -379,9 +508,7 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
     setError("");
     setMessage("");
 
-    if (importedUrls.includes(job.url)) {
-      return;
-    }
+    if (importedUrls.includes(job.url)) return;
 
     setImportingUrls((current) => [...current, job.url]);
 
@@ -395,7 +522,7 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
       setMessage(
         response.duplicate
           ? "This job already exists in your inventory."
-          : "LinkedIn job successfully imported into JobPilot.",
+          : "Job successfully imported into JobPilot.",
       );
 
       await loadInventory();
@@ -460,6 +587,131 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
       setImporting(false);
     }
   };
+
+  // =====================================================
+  // DYNAMIC FILTER OPTIONS
+  // =====================================================
+
+  const availableLocations = useMemo(() => {
+    if (!discovery) return [];
+
+    return Array.from(
+      new Set(
+        discovery.jobs
+          .map((job) => job.location?.trim())
+          .filter((location): location is string => Boolean(location)),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+  }, [discovery]);
+
+  const availableSources = useMemo(() => {
+    if (!discovery) return [];
+
+    return Array.from(
+      new Set(
+        discovery.jobs
+          .map((job) => job.source?.trim())
+          .filter((source): source is string => Boolean(source)),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+  }, [discovery]);
+
+  // =====================================================
+  // FILTERED AND SORTED RESULTS
+  // =====================================================
+
+  const filteredJobs = useMemo(() => {
+    if (!discovery) return [];
+
+    const keyword = normalizeText(filters.keyword);
+
+    const filtered = discovery.jobs.filter((job) => {
+      // Keyword search
+      if (keyword) {
+        const searchableText = normalizeText(
+          [
+            job.title,
+            job.company,
+            job.location,
+            job.source,
+            job.description,
+          ].join(" "),
+        );
+
+        if (!searchableText.includes(keyword)) {
+          return false;
+        }
+      }
+
+      // Location
+      if (filters.location !== "all" && job.location !== filters.location) {
+        return false;
+      }
+
+      // Source
+      if (filters.source !== "all" && job.source !== filters.source) {
+        return false;
+      }
+
+      // Publication date verification
+      if (
+        filters.dateStatus !== "all" &&
+        job.date_status !== filters.dateStatus
+      ) {
+        return false;
+      }
+
+      // Work mode
+      if (filters.workMode !== "all") {
+        const detectedMode = detectWorkMode(job);
+
+        if (detectedMode !== filters.workMode) {
+          return false;
+        }
+      }
+
+      // Import status
+      const isImported = importedUrls.includes(job.url);
+
+      if (filters.importStatus === "imported" && !isImported) {
+        return false;
+      }
+
+      if (filters.importStatus === "not-imported" && isImported) {
+        return false;
+      }
+
+      return true;
+    });
+
+    // Sorting
+    filtered.sort((a, b) => {
+      if (filters.sort === "title") {
+        return a.title.localeCompare(b.title);
+      }
+
+      const dateA = parseDate(a.posted_at);
+      const dateB = parseDate(b.posted_at);
+
+      // Keep jobs with unavailable dates at the bottom.
+      if (dateA === null && dateB === null) return 0;
+      if (dateA === null) return 1;
+      if (dateB === null) return -1;
+
+      return filters.sort === "newest" ? dateB - dateA : dateA - dateB;
+    });
+
+    return filtered;
+  }, [discovery, filters, importedUrls]);
+
+  const activeFilterCount = [
+    filters.keyword.trim() !== "",
+    filters.location !== "all",
+    filters.source !== "all",
+    filters.dateStatus !== "all",
+    filters.workMode !== "all",
+    filters.importStatus !== "all",
+  ].filter(Boolean).length;
 
   // =====================================================
   // INVENTORY JOB CARD
@@ -534,6 +786,7 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
   const renderPublicJobCard = (job: PublicDiscoveredJob) => {
     const isImported = importedUrls.includes(job.url);
     const isImporting = importingUrls.includes(job.url);
+    const workMode = detectWorkMode(job);
 
     return (
       <article className="jp-discovery-card" key={job.url}>
@@ -573,13 +826,20 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
               </span>
             </div>
 
+            <div className="jp-public-job-tags">
+              <span className={`jp-work-mode-tag ${workMode}`}>
+                {getWorkModeLabel(workMode)}
+                {workMode !== "unspecified" && " · inferred"}
+              </span>
+
+              <span className="jp-source-tag">
+                {job.source || "Unknown source"}
+              </span>
+            </div>
+
             {job.description && (
               <p className="jp-public-job-description">{job.description}</p>
             )}
-
-            <span className="jp-discovery-source">
-              Source: LinkedIn public search index
-            </span>
           </div>
         </div>
 
@@ -610,8 +870,8 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
             href={job.url}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`Open original LinkedIn posting for ${job.title}`}
-            title="Open LinkedIn posting"
+            aria-label={`Open original posting for ${job.title}`}
+            title="Open original posting"
           >
             <ExternalLink size={15} />
           </a>
@@ -684,6 +944,18 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
 
             {discovering ? "Searching jobs..." : "Discover jobs"}
           </button>
+
+          {discovery && (
+            <button
+              type="button"
+              className="jp-secondary-button"
+              onClick={() => void handleDiscoverJobs(true)}
+              disabled={discovering}
+            >
+              <RefreshCw size={14} />
+              Force refresh
+            </button>
+          )}
         </div>
 
         <small className="jp-discovery-help">
@@ -768,13 +1040,212 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
             </div>
 
             <span className="jp-discovery-result-count">
-              {discovery.total} jobs
+              Showing {filteredJobs.length} of {discovery.jobs.length} jobs
             </span>
           </div>
 
-          {discovery.jobs.length > 0 ? (
+          {/* FILTER PANEL */}
+
+          {discovery.jobs.length > 0 && (
+            <div className="jp-discovery-filters">
+              <div className="jp-discovery-filter-heading">
+                <div>
+                  <Filter size={16} />
+                  <strong>Filter results</strong>
+
+                  {activeFilterCount > 0 && (
+                    <span className="jp-filter-count">
+                      {activeFilterCount} active
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="jp-clear-filters"
+                  onClick={clearFilters}
+                  disabled={
+                    activeFilterCount === 0 && filters.sort === "newest"
+                  }
+                >
+                  <X size={13} />
+                  Clear filters
+                </button>
+              </div>
+
+              {/* KEYWORD */}
+
+              <div className="jp-filter-keyword">
+                <Search size={16} />
+
+                <input
+                  type="search"
+                  placeholder="Search title, company, location, skills or description..."
+                  value={filters.keyword}
+                  onChange={(event) =>
+                    updateFilter("keyword", event.target.value)
+                  }
+                />
+
+                {filters.keyword && (
+                  <button
+                    type="button"
+                    onClick={() => updateFilter("keyword", "")}
+                    aria-label="Clear keyword search"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {/* SELECT FILTERS */}
+
+              <div className="jp-filter-grid">
+                <label>
+                  Location
+                  <select
+                    value={filters.location}
+                    onChange={(event) =>
+                      updateFilter("location", event.target.value)
+                    }
+                  >
+                    <option value="all">All locations</option>
+
+                    {availableLocations.map((location) => (
+                      <option key={location} value={location}>
+                        {location}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Source
+                  <select
+                    value={filters.source}
+                    onChange={(event) =>
+                      updateFilter("source", event.target.value)
+                    }
+                  >
+                    <option value="all">All sources</option>
+
+                    {availableSources.map((source) => (
+                      <option key={source} value={source}>
+                        {source}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Publication date
+                  <select
+                    value={filters.dateStatus}
+                    onChange={(event) =>
+                      updateFilter(
+                        "dateStatus",
+                        event.target.value as DiscoveryFilters["dateStatus"],
+                      )
+                    }
+                  >
+                    <option value="all">All dates</option>
+                    <option value="verified">Verified dates</option>
+                    <option value="unverified">Unverified dates</option>
+                  </select>
+                </label>
+
+                <label>
+                  Work mode
+                  <select
+                    value={filters.workMode}
+                    onChange={(event) =>
+                      updateFilter(
+                        "workMode",
+                        event.target.value as DiscoveryFilters["workMode"],
+                      )
+                    }
+                  >
+                    <option value="all">All work modes</option>
+                    <option value="remote">Remote</option>
+                    <option value="hybrid">Hybrid</option>
+                    <option value="onsite">On-site</option>
+                    <option value="unspecified">Not specified</option>
+                  </select>
+                </label>
+
+                <label>
+                  Import status
+                  <select
+                    value={filters.importStatus}
+                    onChange={(event) =>
+                      updateFilter(
+                        "importStatus",
+                        event.target.value as DiscoveryFilters["importStatus"],
+                      )
+                    }
+                  >
+                    <option value="all">All jobs</option>
+                    <option value="imported">Imported</option>
+                    <option value="not-imported">Not imported</option>
+                  </select>
+                </label>
+
+                <label>
+                  <span className="jp-sort-label">
+                    <ArrowUpDown size={12} />
+                    Sort by
+                  </span>
+
+                  <select
+                    value={filters.sort}
+                    onChange={(event) =>
+                      updateFilter(
+                        "sort",
+                        event.target.value as DiscoveryFilters["sort"],
+                      )
+                    }
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="title">Job title A–Z</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="jp-filter-footer">
+                <span>
+                  {filteredJobs.length} matching{" "}
+                  {filteredJobs.length === 1 ? "opportunity" : "opportunities"}
+                </span>
+
+                <span>
+                  {availableLocations.length} locations ·{" "}
+                  {availableSources.length} sources
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* FILTERED RESULTS */}
+
+          {filteredJobs.length > 0 ? (
             <div className="jp-discovery-list">
-              {discovery.jobs.map(renderPublicJobCard)}
+              {filteredJobs.map(renderPublicJobCard)}
+            </div>
+          ) : discovery.jobs.length > 0 ? (
+            <div className="jp-empty-state jp-filter-empty">
+              <Filter size={28} />
+              <h3>No jobs match these filters</h3>
+              <p>Try changing your search terms or clearing some filters.</p>
+
+              <button
+                type="button"
+                className="jp-secondary-button"
+                onClick={clearFilters}
+              >
+                <X size={14} />
+                Clear filters
+              </button>
             </div>
           ) : (
             <div className="jp-empty-state">
@@ -786,8 +1257,9 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
               </p>
             </div>
           )}
+
           {discovery.cached !== undefined && (
-            <small>
+            <small className="jp-discovery-cache-note">
               {discovery.cached
                 ? `Cached results · Expires ${
                     discovery.cache_expires_at
@@ -1062,7 +1534,8 @@ const handleDiscoverJobs = async (forceRefresh = false) => {
       <p className="jp-discovery-attribution">
         JobPilot discovers publicly indexed job postings. Search results may be
         incomplete, and publication dates are shown only when available from the
-        search provider. Always verify the original posting before applying.
+        search provider. Work modes are inferred from job text and should be
+        verified against the original posting.
       </p>
     </div>
   );

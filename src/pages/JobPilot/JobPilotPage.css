@@ -1,3 +1,7 @@
+/* =========================================================
+   JOBPILOT — GLOBAL LAYOUT
+========================================================= */
+
 .jp-dashboard {
   width: 100%;
   height: 100%;
@@ -7,6 +11,34 @@
   background: #101411;
   color: #f1f3ed;
 }
+
+.jp-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.jp-main-content {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.jp-page {
+  width: 100%;
+  max-width: 1300px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 26px 30px;
+}
+
+/* =========================================================
+   SIDEBAR
+========================================================= */
 
 .jp-sidebar {
   width: 225px;
@@ -142,29 +174,9 @@
   font-size: 8px;
 }
 
-.jp-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-}
-
-.jp-main-content {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-.jp-page {
-  width: 100%;
-  max-width: 1300px;
-  min-height: 100%;
-  margin: 0 auto;
-  padding: 26px 30px;
-}
+/* =========================================================
+   PAGE HEADER
+========================================================= */
 
 .jp-page-header {
   display: flex;
@@ -224,6 +236,10 @@
   color: #c7d0c5;
 }
 
+/* =========================================================
+   WELCOME CARD
+========================================================= */
+
 .jp-welcome-card {
   display: flex;
   align-items: center;
@@ -272,6 +288,10 @@
   cursor: pointer;
 }
 
+/* =========================================================
+   SECTIONS
+========================================================= */
+
 .jp-section {
   margin-top: 24px;
 }
@@ -280,6 +300,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   margin-bottom: 11px;
 }
 
@@ -287,6 +308,10 @@
   margin: 4px 0 0;
   font-size: 17px;
 }
+
+/* =========================================================
+   DASHBOARD STATISTICS
+========================================================= */
 
 .jp-stat-grid {
   display: grid;
@@ -324,6 +349,10 @@
   color: #7f8b7f;
   font-size: 9px;
 }
+
+/* =========================================================
+   DASHBOARD ACTION CARDS
+========================================================= */
 
 .jp-action-grid {
   display: grid;
@@ -387,6 +416,62 @@
   color: #c7f36b;
 }
 
+/* =========================================================
+   BUTTONS
+========================================================= */
+
+.jp-primary-button,
+.jp-secondary-button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.jp-primary-button {
+  border: 1px solid #c7f36b;
+  background: #c7f36b;
+  color: #171b13;
+  display: flex;
+  gap: 10px;
+}
+
+.jp-primary-button:hover:not(:disabled) {
+  background: #d5ff7c;
+  border-color: #d5ff7c;
+}
+
+.jp-secondary-button {
+  border: 1px solid #39443b;
+  background: #1b231d;
+  color: #dce4d7;
+}
+
+.jp-secondary-button:hover:not(:disabled) {
+  border-color: #71855a;
+  background: #222d24;
+}
+
+.jp-primary-button:disabled,
+.jp-secondary-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   GENERAL FORMS
+========================================================= */
+
 .jp-form-card {
   max-width: 750px;
   padding: 20px;
@@ -436,37 +521,9 @@
   gap: 12px;
 }
 
-.jp-primary-button,
-.jp-secondary-button {
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 13px;
-  border-radius: 7px;
-  font-size: 10px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.jp-primary-button {
-  border: 1px solid #c7f36b;
-  background: #c7f36b;
-  color: #171b13;
-}
-
-.jp-primary-button:disabled,
-.jp-secondary-button:disabled {
-  opacity: .5;
-  cursor: not-allowed;
-}
-
-.jp-secondary-button {
-  border: 1px solid #39443b;
-  background: #1b231d;
-  color: #dce4d7;
-}
+/* =========================================================
+   SEARCH PANEL
+========================================================= */
 
 .jp-search-panel {
   display: flex;
@@ -503,6 +560,10 @@
   font-weight: 800;
 }
 
+/* =========================================================
+   EMPTY STATES
+========================================================= */
+
 .jp-empty-state {
   min-height: 230px;
   display: flex;
@@ -534,13 +595,9 @@
   line-height: 1.6;
 }
 
-.jp-integration-note {
-  display: block;
-  margin-top: 10px;
-  color: #849083;
-  font-size: 9px;
-  line-height: 1.5;
-}
+/* =========================================================
+   SETTINGS
+========================================================= */
 
 .jp-settings-heading {
   display: flex;
@@ -561,7 +618,753 @@
   font-size: 10px;
 }
 
-/* Mobile */
+/* =========================================================
+   DISCOVERY — SEARCH FORM
+========================================================= */
+
+.jp-discovery-search {
+  padding: 17px;
+  border: 1px solid #303a32;
+  border-radius: 12px;
+  background: #171d19;
+}
+
+.jp-discovery-search-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.jp-discovery-search-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b5beb3;
+  font-size: 10px;
+}
+
+.jp-discovery-search-grid input,
+.jp-discovery-search-grid select {
+  width: 100%;
+  min-height: 39px;
+  padding: 10px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  outline: none;
+  background: #111713;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 11px;
+}
+
+.jp-discovery-search-grid input:focus,
+.jp-discovery-search-grid select:focus {
+  border-color: #a5ca61;
+}
+
+.jp-discovery-search-button {
+  align-self: end;
+  min-height: 39px;
+}
+
+.jp-discovery-help {
+  display: block;
+  margin-top: 12px;
+  color: #899588;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.jp-discovery-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 15px;
+}
+
+.jp-discovery-import-actions button {
+  min-height: 39px;
+}
+
+/* =========================================================
+   DISCOVERY — ALERTS
+========================================================= */
+
+.jp-discovery-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.jp-discovery-alert svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.jp-discovery-alert.error {
+  border: 1px solid #743d3d;
+  background: #451e1e;
+  color: #ffb4b4;
+}
+
+.jp-discovery-alert.success {
+  border: 1px solid #3c5a31;
+  background: #1b301b;
+  color: #c7f36b;
+}
+
+.jp-discovery-alert.warning {
+  border: 1px solid #66532c;
+  background: #302919;
+  color: #f0d28c;
+}
+
+/* =========================================================
+   DISCOVERY — DIAGNOSTICS
+========================================================= */
+
+.jp-discovery-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.jp-discovery-diagnostics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid #303a32;
+  border-radius: 9px;
+  background: #171d19;
+}
+
+.jp-discovery-diagnostics span {
+  color: #9ba59a;
+  font-size: 9px;
+}
+
+.jp-discovery-diagnostics strong {
+  color: #c7f36b;
+  font-size: 21px;
+}
+
+/* =========================================================
+   DISCOVERY — RESULT LIST AND CARDS
+========================================================= */
+
+.jp-discovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jp-discovery-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px;
+  border: 1px solid #303a32;
+  border-radius: 10px;
+  background: #171d19;
+}
+
+.jp-discovery-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.jp-discovery-company-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #c7f36b17;
+  color: #c7f36b;
+}
+
+.jp-discovery-job-info {
+  min-width: 0;
+}
+
+.jp-discovery-job-info h3 {
+  margin: 0;
+  color: #f1f3ed;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.jp-discovery-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 7px;
+  color: #a6b0a5;
+  font-size: 10px;
+}
+
+.jp-discovery-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.jp-discovery-salary {
+  margin-top: 8px;
+  color: #c7f36b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.jp-discovery-source {
+  display: block;
+  margin-top: 6px;
+  color: #829080;
+  font-size: 9px;
+}
+
+.jp-discovery-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.jp-discovery-external {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  color: #c7f36b;
+  text-decoration: none;
+}
+
+.jp-discovery-external:hover {
+  border-color: #c7f36b;
+  background: #c7f36b12;
+}
+
+.jp-discovery-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #c7f36b;
+  font-size: 10px;
+  font-weight: 700;
+  width: max-content;
+}
+
+.jp-discovery-result-count,
+.jp-discovery-attribution {
+  color: #929e91;
+  font-size: 10px;
+}
+
+.jp-discovery-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  margin-top: 15px;
+  color: #a6b0a5;
+  font-size: 10px;
+}
+
+.jp-discovery-attribution {
+  display: block;
+  margin-top: 18px;
+  line-height: 1.6;
+}
+
+.jp-discovery-cache-note {
+  display: block;
+  margin-top: 12px;
+  color: #829080;
+  font-size: 9px;
+}
+
+/* =========================================================
+   DISCOVERY — PUBLIC JOB DESCRIPTION
+========================================================= */
+
+.jp-public-job-description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 9px 0 0;
+  color: #a6b0a5;
+  font-size: 10px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* =========================================================
+   DISCOVERY — DATE STATUS
+========================================================= */
+
+.jp-date-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.jp-date-status.verified {
+  border: 1px solid #3c5a31;
+  background: #1b301b;
+  color: #c7f36b;
+}
+
+.jp-date-status.unverified {
+  border: 1px solid #66532c;
+  background: #302919;
+  color: #f0d28c;
+}
+
+/* =========================================================
+   DISCOVERY — WORK MODE AND SOURCE TAGS
+========================================================= */
+
+.jp-public-job-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.jp-work-mode-tag,
+.jp-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border: 1px solid #39443b;
+  border-radius: 5px;
+  background: #111713;
+  color: #aeb9ab;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.jp-work-mode-tag.remote {
+  border-color: #3c5a31;
+  background: #1b301b;
+  color: #c7f36b;
+}
+
+.jp-work-mode-tag.hybrid {
+  border-color: #66532c;
+  background: #302919;
+  color: #f0d28c;
+}
+
+.jp-work-mode-tag.onsite {
+  border-color: #394b65;
+  background: #1b2635;
+  color: #a9c9f5;
+}
+
+.jp-work-mode-tag.unspecified {
+  color: #929e91;
+}
+
+.jp-source-tag {
+  color: #b8c4b4;
+}
+
+/* =========================================================
+   DISCOVERY — FILTER PANEL
+========================================================= */
+
+.jp-discovery-filters {
+  margin: 15px 0;
+  padding: 15px;
+  border: 1px solid #303a32;
+  border-radius: 11px;
+  background: #171d19;
+}
+
+.jp-discovery-filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+
+.jp-discovery-filter-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c7f36b;
+}
+
+.jp-discovery-filter-heading strong {
+  color: #f1f3ed;
+  font-size: 11px;
+}
+
+.jp-filter-count {
+  padding: 3px 7px;
+  border-radius: 20px;
+  background: #c7f36b18;
+  color: #c7f36b;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.jp-clear-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid #39443b;
+  border-radius: 6px;
+  background: #111713;
+  color: #aab5a7;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.jp-clear-filters:hover:not(:disabled) {
+  border-color: #c7f36b;
+  color: #c7f36b;
+}
+
+.jp-clear-filters:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Keyword search */
+
+.jp-filter-keyword {
+  min-height: 41px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 11px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  background: #111713;
+}
+
+.jp-filter-keyword > svg {
+  flex: 0 0 auto;
+  color: #9ca99a;
+}
+
+.jp-filter-keyword input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 11px;
+}
+
+.jp-filter-keyword input::placeholder {
+  color: #748072;
+}
+
+.jp-filter-keyword button {
+  width: 25px;
+  height: 25px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #9ca99a;
+  cursor: pointer;
+}
+
+.jp-filter-keyword button:hover {
+  background: #ffffff0c;
+  color: white;
+}
+
+/* Filter controls */
+
+.jp-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 13px;
+}
+
+.jp-filter-grid label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #aeb9ab;
+  font-size: 9px;
+}
+
+.jp-filter-grid select {
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  padding: 0 9px;
+  border: 1px solid #39443b;
+  border-radius: 6px;
+  outline: none;
+  background: #111713;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 10px;
+}
+
+.jp-filter-grid select:focus {
+  border-color: #a5ca61;
+}
+
+.jp-sort-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Filter footer */
+
+.jp-filter-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 13px;
+  padding-top: 10px;
+  border-top: 1px solid #303a32;
+  color: #829080;
+  font-size: 9px;
+}
+
+.jp-filter-empty {
+  margin-top: 12px;
+}
+
+.jp-filter-empty .jp-secondary-button {
+  margin-top: 8px;
+}
+
+/* =========================================================
+   MANUAL JOB IMPORT
+========================================================= */
+
+.jp-manual-import-section {
+  margin-top: 28px;
+}
+
+.jp-manual-import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.jp-manual-import-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #b5beb3;
+  font-size: 10px;
+}
+
+.jp-manual-import-form input,
+.jp-manual-import-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #39443b;
+  border-radius: 7px;
+  outline: none;
+  background: #111713;
+  color: #edf1e9;
+  font: inherit;
+  font-size: 11px;
+}
+
+.jp-manual-import-form input {
+  min-height: 40px;
+}
+
+.jp-manual-import-form textarea {
+  min-height: 190px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.jp-manual-import-form input:focus,
+.jp-manual-import-form textarea:focus {
+  border-color: #a5ca61;
+}
+
+.jp-manual-import-form small {
+  color: #829080;
+  font-size: 9px;
+}
+
+/* =========================================================
+   JOB ANALYSIS
+========================================================= */
+
+.jp-job-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.jp-job-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid #303a32;
+  border-radius: 9px;
+  background: #171d19;
+}
+
+.jp-job-facts span {
+  color: #9ba59a;
+  font-size: 9px;
+}
+
+.jp-job-facts strong {
+  color: #f1f3ed;
+  font-size: 12px;
+}
+
+.jp-job-skill-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  margin-top: 17px;
+}
+
+.jp-job-skill-groups h3,
+.jp-job-list h3 {
+  margin: 0 0 9px;
+  color: #f1f3ed;
+  font-size: 12px;
+}
+
+.jp-job-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.jp-job-tags span {
+  padding: 5px 8px;
+  border: 1px solid #3c5a31;
+  border-radius: 5px;
+  background: #1b301b;
+  color: #c7f36b;
+  font-size: 9px;
+}
+
+.jp-job-tags-muted span {
+  border-color: #39443b;
+  background: #111713;
+  color: #b8c4b4;
+}
+
+.jp-job-tags small {
+  color: #829080;
+  font-size: 10px;
+}
+
+.jp-job-list {
+  margin-top: 17px;
+}
+
+.jp-job-list ul {
+  margin: 0;
+  padding-left: 19px;
+  color: #aeb9ab;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.jp-job-list li + li {
+  margin-top: 5px;
+}
+
+/* =========================================================
+   GENERAL HELPERS
+========================================================= */
+
+.jp-integration-note {
+  display: block;
+  margin-top: 10px;
+  color: #849083;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.jp-spin {
+  animation: jp-spin 1s linear infinite;
+}
+
+@keyframes jp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jp-discovery-page input[type="date"] {
+  color-scheme: dark;
+}
+
+.jp-discovery-page input:disabled,
+.jp-discovery-page textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   RESPONSIVE — TABLET
+========================================================= */
+
+@media (max-width: 900px) {
+  .jp-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .jp-discovery-diagnostics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =========================================================
+   RESPONSIVE — MOBILE
+========================================================= */
+
 @media (max-width: 700px) {
   .jp-dashboard {
     flex-direction: column;
@@ -716,219 +1519,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-}
 
-@media (max-width: 380px) {
-  .jp-nav-item {
-    min-width: 43px;
-    font-size: 6px;
-  }
-
-  .jp-page-header h1 {
-    font-size: 22px;
-  }
-
-  .jp-stat-card {
-    padding: 8px;
-  }
-}
-.jp-discovery-search {
-  padding: 17px;
-  border: 1px solid #303a32;
-  border-radius: 12px;
-  background: #171d19;
-}
-
-.jp-discovery-search-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px;
-}
-
-.jp-discovery-search-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  color: #b5beb3;
-  font-size: 10px;
-}
-
-.jp-discovery-search-grid input,
-.jp-discovery-search-grid select {
-  width: 100%;
-  min-height: 39px;
-  padding: 10px;
-  border: 1px solid #39443b;
-  border-radius: 7px;
-  outline: none;
-  background: #111713;
-  color: #edf1e9;
-  font: inherit;
-  font-size: 11px;
-}
-
-.jp-discovery-search-grid input:focus,
-.jp-discovery-search-grid select:focus {
-  border-color: #a5ca61;
-}
-
-.jp-discovery-search-button {
-  align-self: end;
-  min-height: 39px;
-}
-
-.jp-discovery-alert {
-  margin-top: 12px;
-  padding: 11px 13px;
-  border-radius: 8px;
-  font-size: 11px;
-}
-
-.jp-discovery-alert.error {
-  border: 1px solid #743d3d;
-  background: #451e1e;
-  color: #ffb4b4;
-}
-
-.jp-discovery-alert.success {
-  border: 1px solid #3c5a31;
-  background: #1b301b;
-  color: #c7f36b;
-      display: flex;
-    gap: 8px;
-}
-
-.jp-discovery-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.jp-discovery-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-  padding: 14px;
-  border: 1px solid #303a32;
-  border-radius: 10px;
-  background: #171d19;
-}
-
-.jp-discovery-card-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-
-.jp-discovery-company-icon {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: #c7f36b17;
-  color: #c7f36b;
-}
-
-.jp-discovery-job-info {
-  min-width: 0;
-}
-
-.jp-discovery-job-info h3 {
-  margin: 0;
-  color: #f1f3ed;
-  font-size: 13px;
-}
-
-.jp-discovery-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-top: 7px;
-  color: #a6b0a5;
-  font-size: 10px;
-}
-
-.jp-discovery-meta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.jp-discovery-salary {
-  margin-top: 8px;
-  color: #c7f36b;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.jp-discovery-source {
-  display: block;
-  margin-top: 6px;
-  color: #829080;
-  font-size: 9px;
-}
-
-.jp-discovery-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.jp-discovery-external {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #39443b;
-  border-radius: 7px;
-  color: #c7f36b;
-}
-
-.jp-discovery-saved {
-  color: #c7f36b;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.jp-discovery-result-count,
-.jp-discovery-attribution {
-  color: #929e91;
-  font-size: 10px;
-}
-
-.jp-discovery-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 15px;
-  margin-top: 15px;
-  color: #a6b0a5;
-  font-size: 10px;
-}
-
-.jp-spin {
-  animation: jp-spin 1s linear infinite;
-}
-
-@keyframes jp-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.jp-discovery-attribution {
-  display: block;
-  margin-top: 18px;
-  line-height: 1.6;
-}
-
-@media (max-width: 700px) {
   .jp-discovery-search {
     padding: 11px;
   }
@@ -953,72 +1544,7 @@
   .jp-discovery-actions .jp-secondary-button {
     min-height: 32px;
   }
-}
-/* =====================================================
-   JOBPILOT MANUAL JOB IMPORT
-===================================================== */
 
-.jp-manual-import-form {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-}
-
-.jp-manual-import-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  color: #b5beb3;
-  font-size: 10px;
-}
-
-.jp-manual-import-form input,
-.jp-manual-import-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 11px 12px;
-  border: 1px solid #39443b;
-  border-radius: 7px;
-  outline: none;
-  background: #111713;
-  color: #edf1e9;
-  font: inherit;
-  font-size: 11px;
-}
-
-.jp-manual-import-form input {
-  min-height: 40px;
-}
-
-.jp-manual-import-form textarea {
-  min-height: 190px;
-  resize: vertical;
-  line-height: 1.6;
-}
-
-.jp-manual-import-form input:focus,
-.jp-manual-import-form textarea:focus {
-  border-color: #a5ca61;
-}
-
-.jp-manual-import-form small {
-  color: #829080;
-  font-size: 9px;
-}
-
-.jp-discovery-import-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-  margin-top: 15px;
-}
-
-.jp-discovery-import-actions button {
-  min-height: 39px;
-}
-
-@media (max-width: 700px) {
   .jp-discovery-import-actions {
     flex-direction: column;
     align-items: stretch;
@@ -1027,88 +1553,7 @@
   .jp-discovery-import-actions button {
     width: 100%;
   }
-}
-/* =====================================================
-   JOBPILOT PUBLIC JOB DISCOVERY
-===================================================== */
 
-.jp-discovery-help {
-  display: block;
-  margin-top: 12px;
-  color: #899588;
-  font-size: 10px;
-  line-height: 1.6;
-}
-
-.jp-discovery-diagnostics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 14px;
-}
-
-.jp-discovery-diagnostics > div {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 13px;
-  border: 1px solid #303a32;
-  border-radius: 9px;
-  background: #171d19;
-}
-
-.jp-discovery-diagnostics span {
-  color: #9ba59a;
-  font-size: 9px;
-}
-
-.jp-discovery-diagnostics strong {
-  color: #c7f36b;
-  font-size: 21px;
-}
-
-.jp-discovery-alert.warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  border: 1px solid #66532c;
-  background: #302919;
-  color: #f0d28c;
-  line-height: 1.5;
-}
-
-.jp-discovery-alert.warning svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-}
-
-.jp-public-job-description {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 9px 0 0;
-  color: #a6b0a5;
-  font-size: 10px;
-  line-height: 1.6;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-
-.jp-manual-import-section {
-  margin-top: 28px;
-}
-
-.jp-discovery-page input[type="date"] {
-  color-scheme: dark;
-}
-
-.jp-discovery-page input:disabled,
-.jp-discovery-page textarea:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-@media (max-width: 700px) {
   .jp-discovery-diagnostics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
@@ -1122,34 +1567,64 @@
     font-size: 18px;
   }
 
-  .jp-public-job-description {
+  .jp-discovery-filters {
+    padding: 11px;
+  }
+
+  .jp-discovery-filter-heading {
+    align-items: flex-start;
+  }
+
+  .jp-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .jp-filter-keyword input {
     font-size: 10px;
   }
-}
-/* =====================================================
-   JOBPILOT PUBLIC DISCOVERY DATE STATUS
-===================================================== */
 
-.jp-date-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  width: fit-content;
-  margin-top: 8px;
-  padding: 5px 8px;
-  border-radius: 5px;
-  font-size: 9px;
-  font-weight: 700;
+  .jp-filter-footer {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .jp-job-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .jp-job-skill-groups {
+    grid-template-columns: 1fr;
+  }
 }
 
-.jp-date-status.verified {
-  border: 1px solid #3c5a31;
-  background: #1b301b;
-  color: #c7f36b;
-}
+/* =========================================================
+   RESPONSIVE — SMALL MOBILE
+========================================================= */
 
-.jp-date-status.unverified {
-  border: 1px solid #66532c;
-  background: #302919;
-  color: #f0d28c;
+@media (max-width: 380px) {
+  .jp-nav-item {
+    min-width: 43px;
+    font-size: 6px;
+  }
+
+  .jp-page-header h1 {
+    font-size: 22px;
+  }
+
+  .jp-stat-card {
+    padding: 8px;
+  }
+
+  .jp-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .jp-discovery-filter-heading strong {
+    font-size: 10px;
+  }
+
+  .jp-job-facts {
+    grid-template-columns: 1fr;
+  }
 }
