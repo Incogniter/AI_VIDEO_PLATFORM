@@ -12,7 +12,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { getDisplayName } from "../../auth/profile";
 import { formatToday, getGreeting } from "../../utils/greeting";
 import { useProfile } from "../../hooks/useProfile";
-
+import LiveStreamsSection from "../../components/LiveStreams/LiveStreamsSection";
 import "./DiscoverPage.css";
 
 function formatFileSize(bytes: number | null): string {
@@ -80,6 +80,7 @@ export default function DiscoverPage() {
   return (
     <div className="discover-page">
       <div className="welcome-row">
+        <LiveStreamsSection variant="explore" />
         <div>
           <p className="eyebrow">{formatToday()}</p>
           <h1>

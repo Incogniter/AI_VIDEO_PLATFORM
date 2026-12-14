@@ -6,7 +6,7 @@ import { ApiError } from "../../api/client";
 import { useVideos } from "../../hooks/useVideos";
 import { formatRelativeAge } from "../../utils/formatRelativeAge";
 import VideoGridSkeleton from "../../components/VideoGridSkeleton/VideoGridSkeleton";
-
+import LiveStreamsSection from "../../components/LiveStreams/LiveStreamsSection";
 import "./ExplorePage.css";
 
 export function formatDuration(seconds?: number | null): string {
@@ -67,6 +67,7 @@ export default function ExplorePage() {
     <div className="explore-page">
       {/* Page heading */}
       <div className="explore-heading">
+        <LiveStreamsSection variant="explore" />
         <p className="eyebrow">DISCOVER</p>
 
         <h1>{query ? `Results for "${query}"` : "Explore videos"}</h1>

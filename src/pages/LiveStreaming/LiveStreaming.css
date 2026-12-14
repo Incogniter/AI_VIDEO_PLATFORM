@@ -42,9 +42,13 @@
   flex-direction: column;
   gap: 20px;
   padding: 26px;
-  border: 1px solid var(--border-color, #e5e7eb);
+
+  border: none;
   border-radius: 18px;
-  background: var(--surface-color, #fff);
+  background: #10131c;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+
+
 }
 
 .live-create-info {

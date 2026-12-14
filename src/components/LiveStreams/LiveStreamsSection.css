@@ -1,0 +1,290 @@
+.live-streams-section {
+  margin: 0 0 30px;
+  width: 100%;
+}
+
+.live-streams-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.live-streams-heading .eyebrow {
+  margin: 0 0 8px;
+}
+
+.live-streams-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 700 20px Manrope, sans-serif;
+  letter-spacing: -0.55px;
+}
+
+.live-heading-indicator {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.12);
+  animation: live-pulse 1.6s infinite;
+}
+
+.live-streams-subtitle {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.live-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 20px;
+  color: #ef6464;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.live-streams-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.live-stream-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border, #292d2f);
+  border-radius: 12px;
+  background: var(--surface, #121416);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.live-stream-card:hover {
+  transform: translateY(-3px);
+  border-color: #ef6464;
+}
+
+.live-stream-thumbnail {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #191c20;
+}
+
+.live-stream-thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.live-stream-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  color: #9299a6;
+  background:
+    radial-gradient(circle at center, #292d43 0%, transparent 60%),
+    linear-gradient(135deg, #171923, #101116);
+}
+
+.live-stream-placeholder span {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.live-stream-badge {
+  position: absolute;
+  top: 11px;
+  left: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: #e53935;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+
+.live-stream-badge > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+  animation: live-pulse 1.4s infinite;
+}
+
+.live-stream-watch-label {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.72);
+  color: white;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.live-stream-card-info {
+  display: flex;
+  gap: 11px;
+  padding: 13px;
+}
+
+.live-stream-avatar {
+  flex: none;
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #252a42;
+  color: #b7c0ff;
+}
+
+.live-stream-card-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.live-stream-card-copy h3 {
+  margin: 0 0 5px;
+  overflow: hidden;
+  color: var(--text, #fff);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-stream-card-copy p {
+  margin: 0 0 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-stream-card-copy small {
+  color: #ef6464;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.live-stream-skeleton {
+  pointer-events: none;
+}
+
+.live-stream-skeleton .live-stream-thumbnail {
+  background: #202329;
+  animation: live-skeleton 1.4s infinite;
+}
+
+.live-skeleton-line {
+  width: 75%;
+  height: 11px;
+  margin: 5px 0 10px;
+  border-radius: 5px;
+  background: #292d32;
+}
+
+.live-skeleton-line.short {
+  width: 45%;
+}
+
+.live-streams-error {
+  padding: 15px;
+  border: 1px solid #663535;
+  border-radius: 8px;
+  color: #ef8888;
+  font-size: 12px;
+}
+
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes live-skeleton {
+  0%, 100% {
+    opacity: 0.6;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1000px) {
+  .live-streams-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .live-streams-section {
+    margin-bottom: 25px;
+  }
+
+  .live-streams-heading h2 {
+    font-size: 18px;
+  }
+
+  .live-streams-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .live-stream-card {
+    display: grid;
+    grid-template-columns: 42% 1fr;
+    align-items: center;
+  }
+
+  .live-stream-thumbnail {
+    height: 100%;
+    min-height: 105px;
+    aspect-ratio: auto;
+  }
+
+  .live-stream-card-info {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .live-stream-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .live-stream-watch-label {
+    display: none;
+  }
+}
