@@ -1,6 +1,18 @@
 /* =====================================================
    SIDEBAR
 ===================================================== */
+/* Disable navigation while broadcasting */
+.live-studio-nav-disabled {
+  pointer-events: none;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.live-studio-nav-disabled .nav-item,
+.live-studio-nav-disabled .mobile-nav-item {
+  pointer-events: none;
+  cursor: not-allowed;
+}
 
 .sidebar {
   width: 244px;

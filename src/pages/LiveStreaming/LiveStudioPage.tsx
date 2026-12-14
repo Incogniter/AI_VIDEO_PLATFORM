@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -33,14 +33,33 @@ export default function LiveStudioPage() {
 
   const [loading, setLoading] = useState(false);
   const [ending, setEnding] = useState(false);
-
+  const endingRef = useRef(false);
   const [error, setError] = useState("");
   const [streamId, setStreamId] = useState<string | null>(null);
 
   const [liveKit, setLiveKit] = useState<LiveKitTokenResponse | null>(null);
 
   const [shareUrl, setShareUrl] = useState("");
+  // Automatically end the broadcast when the host leaves Live Studio.
+  useEffect(() => {
+    if (!streamId || !liveKit) return;
 
+    const activeStreamId = streamId;
+
+    return () => {
+      // Manual End Broadcast already handles this request.
+      if (endingRef.current) return;
+
+      endingRef.current = true;
+
+      void endLiveStream(activeStreamId).catch((err) => {
+        console.error(
+          "Failed to automatically end broadcast after leaving Live Studio:",
+          err,
+        );
+      });
+    };
+  }, [streamId, liveKit]);
   async function handleStartBroadcast() {
     if (!title.trim()) {
       setError("Please enter a stream title.");
@@ -81,29 +100,32 @@ export default function LiveStudioPage() {
     }
   }
 
-  async function handleEndBroadcast() {
-    if (!streamId) return;
+async function handleEndBroadcast() {
+  if (!streamId || endingRef.current) return;
 
-    try {
-      setEnding(true);
-      setError("");
+  try {
+    endingRef.current = true;
+    setEnding(true);
+    setError("");
 
-      await endLiveStream(streamId);
+    await endLiveStream(streamId);
 
-      setLiveKit(null);
-      setStreamId(null);
+    setLiveKit(null);
+    setStreamId(null);
 
-      navigate("/");
-    } catch (err) {
-      console.error("Unable to end broadcast:", err);
+    navigate("/");
+  } catch (err) {
+    endingRef.current = false;
 
-      setError(
-        err instanceof Error ? err.message : "Unable to end the broadcast.",
-      );
-    } finally {
-      setEnding(false);
-    }
+    console.error("Unable to end broadcast:", err);
+
+    setError(
+      err instanceof Error ? err.message : "Unable to end the broadcast.",
+    );
+  } finally {
+    setEnding(false);
   }
+}
 
   async function copyShareLink() {
     if (!shareUrl) return;

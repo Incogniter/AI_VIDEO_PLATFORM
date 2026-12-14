@@ -20,6 +20,7 @@ import {
   X,
   BriefcaseBusiness,
 } from "lucide-react";
+import { useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSearchSuggestions } from "../../api/profiles";
 import { useAuth } from "../../auth/AuthProvider";
@@ -89,7 +90,9 @@ const { user, backendUser } = useAuth();
 
   const searchFormRef = useRef<HTMLFormElement>(null);
   const mobileMenuRef = useRef<HTMLButtonElement>(null);
+    const location = useLocation();
 
+    const isLiveStudio = location.pathname === "/live/studio";
   // Close search when clicking outside the search form and menu button.
   useEffect(() => {
     function handleOutsideClick(event: PointerEvent) {
@@ -229,7 +232,11 @@ const { user, backendUser } = useAuth();
 
         <div className="nav-label">YOUR SPACE</div>
 
-        <nav className="side-nav" aria-label="Main navigation">
+        <nav
+          className="side-nav"
+          aria-label="Main navigation"
+          aria-disabled={isLiveStudio}
+        >
           {visibleLinks.map(({ label, to, icon: Icon, badge }) =>
             label === "Upload" ? (
               <button
@@ -575,7 +582,11 @@ const { user, backendUser } = useAuth();
         </main>
 
         {/* Mobile Bottom Navigation */}
-        <nav className="mobile-nav" aria-label="Mobile navigation">
+        <nav
+          className="mobile-nav"
+          aria-label="Mobile navigation"
+          aria-disabled={isLiveStudio}
+        >
           {links.map(({ label, to, icon: Icon }) =>
             label === "Upload" ? (
               <button
@@ -585,7 +596,7 @@ const { user, backendUser } = useAuth();
                 onClick={requestUpload}
               >
                 <Icon size={20} />
-                <span>{label}</span>
+                <span>{label}</span>a
               </button>
             ) : (
               <NavLink
