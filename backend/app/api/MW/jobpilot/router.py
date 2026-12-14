@@ -874,43 +874,6 @@ async def generate_job_tailored_resume(
 async def discover_public_jobs(
     posted_after: date = Query(...),
     posted_before: date = Query(...),
-    user: dict = Depends(
-        require_permissions("jobpilot:access")
-    ),
-    db: Session = Depends(get_db),
-):
-    career_record = get_career_profile(
-        db,
-        str(user["id"]),
-    )
-
-    if not career_record:
-        raise HTTPException(
-            status_code=409,
-            detail="Complete your Career Profile first.",
-        )
-
-    profile = career_record.get("profile")
-
-    if not isinstance(profile, dict):
-        raise HTTPException(
-            status_code=409,
-            detail="Career Profile is incomplete.",
-        )
-
-    return await discover_jobs(
-        profile=profile,
-        posted_after=posted_after,
-        posted_before=posted_before,
-    )
-# =========================================================
-# PUBLIC JOB DISCOVERY
-# =========================================================
-
-@router.get("/discover")
-async def discover_public_jobs(
-    posted_after: date = Query(...),
-    posted_before: date = Query(...),
 
     force_refresh: bool = Query(
         default=False
@@ -959,6 +922,22 @@ async def discover_public_jobs(
     )
 
     # -----------------------------------------------------
+    # Validate search preferences
+    # -----------------------------------------------------
+
+    if not profile.get("target_roles"):
+        raise HTTPException(
+            status_code=409,
+            detail="Add target roles to your Career Profile.",
+        )
+
+    if not profile.get("preferred_locations"):
+        raise HTTPException(
+            status_code=409,
+            detail="Add preferred locations to your Career Profile.",
+        )
+
+    # -----------------------------------------------------
     # Cache key
     # -----------------------------------------------------
 
@@ -985,7 +964,7 @@ async def discover_public_jobs(
             return cached
 
     # -----------------------------------------------------
-    # Fresh SearXNG discovery
+    # Fresh discovery
     # -----------------------------------------------------
 
     result = await discover_jobs(
