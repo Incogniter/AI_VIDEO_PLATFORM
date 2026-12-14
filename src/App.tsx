@@ -13,6 +13,11 @@ const MobileVerifyPage = lazy(() => import('./pages/MobileVerifyPage/MobileVerif
 const WatchPage = lazy(() => import("./pages/WatchPage/WatchPage"));
 const InboxPage = lazy(() => import("./pages/InboxPage/InboxPage"));
 import RequireRole from "./auth/RequireRole";
+const LiveStudioPage = lazy(
+  () => import("./pages/LiveStreaming/LiveStudioPage"),
+);
+
+const LiveWatchPage = lazy(() => import("./pages/LiveStreaming/LiveWatchPage"));
 
 export default function App() {
   return (
@@ -45,6 +50,18 @@ export default function App() {
             </RequireRole>
           }
         />
+        <Route
+          path="live/studio"
+          element={
+            <RequireAuth>
+              <LiveStudioPage />
+            </RequireAuth>
+          }
+        />
+
+        <Route path="live/unlisted/:shareToken" element={<LiveWatchPage />} />
+
+        <Route path="live/:streamId" element={<LiveWatchPage />} />
       </Route>
     </Routes>
   );
